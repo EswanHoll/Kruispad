@@ -1,10 +1,10 @@
 # ADR-0004 — File and PDF storage
 
-**Status:** Proposed · **Date:** 2026-12-05 · **Deciders:** Eswan Holl (owner). Not approved yet.  
+**Status:** Accepted (2026-12-05, approved by Eswan) · **Date:** 2026-12-05 · **Deciders:** Eswan Holl (owner)  
 **Linear:** [GT-725](https://linear.app/gekkotech/issue/GT-725/kruispad-decide-filepdf-storage-supabase-vs-cloudflare-r2-vs-google)  
 **Related:** [ADR-0001](0001-stack-and-host.md), [ADR-0003](0003-email-action-links-and-shared-schema.md), GekkoStack ADR-0006 (secret names) and ADR-0017 (Bitwarden Secrets Manager at runtime).
 
-> Research and recommendation only. Nothing in this ADR has been built, migrated or provisioned. No emails, names or export data are recorded here.
+> Accepted decision. Nothing in this ADR has been built, migrated or provisioned yet. Build work follows in separate tickets. The only email addresses recorded are the role and owner accounts Eswan named as Shared Drive managers. No staff emails or export data.
 
 ## Question
 
@@ -61,16 +61,28 @@ Assumptions, to be confirmed with Kruispad: about 1,000 requests a year, each wi
 
 The existing Rethink archive folder in the GekkoTech Workspace inherits view access for anyone at that domain. A Shared Drive avoids My Drive inheritance, but its access still depends on the Workspace's sharing settings. For Kruispad this means: use a Shared Drive in Kruispad's own Workspace, restrict membership to named staff, turn off "anyone in the organisation can view" for it, and never put records in someone's My Drive. Service accounts have no storage quota and cannot own files ([Drive docs](https://developers.google.com/workspace/drive/api/guides/about-shareddrives)), so they must write into a Shared Drive. Because the service account lives in a GekkoTech GCP project, Kruispad's Admin console must allow adding that external account as a member of the Shared Drive. This must be checked before building.
 
-## Decision (proposed)
+## Decision (accepted)
 
-Adopt **(d) hybrid**.
+Adopt **(d) hybrid**. Eswan's answers on 5 Dec 2026:
 
-1. Keep uploads, workflow reads and RLS in Supabase Storage, as today. No migration.
-2. At close-off, the server generates one record PDF per request (details, approvers with timestamps from `audit_events`, payment, attachments) and copies it with the attachments into a Kruispad Shared Drive, then stores the Drive file id and a "filed at" time on the request.
-3. The Drive write uses a service account that is a Content manager of that one Shared Drive only. Humans get Viewer or Contributor. Exactly one human organizer, chosen by Kruispad, not the person who submits requests.
-4. Credentials: key in Bitwarden GekkoStack as `GOOGLE_DRIVE_SA_KEY__PROJ_KRUISPAD`, plus `GOOGLE_DRIVE_SHARED_DRIVE_ID__PROJ_KRUISPAD`, synced to the GekkoFlow Vercel project. Never GitHub secrets. If the GCP org blocks service account keys, use workload identity federation from Vercel instead of a key.
-5. The database stays the source of truth for the audit trail. Drive is the readable, Kruispad-owned archive and the off-platform copy.
-6. Failure handling: a failed copy leaves the request closed and marks it "filing pending". It is retried and shown to Admin. It never blocks approval or payment.
+1. **Drive archive (Q1).** Kruispad needs a Drive archive that staff can browse.
+2. **Ownership (Q2).** Records live in Kruispad's own Google Workspace.
+3. **Hybrid (Q3).** Supabase stays the workflow store and the source of truth, including the audit trail. Uploads, workflow reads and RLS stay in Supabase Storage as today, with no migration. At close-off the record is copied to a Kruispad Shared Drive, and the Drive file id and a "filed at" time are stored on the request. A failed copy shows as **filing pending**, is retried, and never blocks approval or payment.
+4. **R2 (Q4).** Ruled out for now. Kept as a backup option.
+5. **Workspace edition (Q5).** Not yet confirmed. Before the build, confirm that Kruispad's edition supports Shared Drives. If it does not, use the Google Workspace for Nonprofits edition or upgrade.
+6. **Contents.** Eswan: "The Google Drive PDF must include the PDF attachment and a transcript of the workflow and approvals: all the detail of the request, the approvals, the payment, and the closure of the request." So there is **one combined PDF per request**:
+   - first, a record transcript: all request fields; every approval and decline with actor, timestamp in Africa/Johannesburg and channel (app or email link); the payment; the closure;
+   - then the attached PDF(s) and images, appended as pages.
+7. **Managers (Q6).** The Shared Drive has Manager access for `GekkoTech@kruispad.co.za`, `eswan@gekkotech.co.za` and `admin@gekkotech.co.za`. Only managers can delete. The admin role (Elsje) can file but cannot delete, so she gets Contributor or Content manager access without delete rights in practice, never Manager.
+8. **Service account (Q7).** A GekkoTech service account in an existing GekkoTech GCP project, added to that one Shared Drive only, as Content manager. Its key comes from Bitwarden Secrets Manager (GekkoStack project) under an ADR-0006 name such as `GOOGLE_DRIVE_SA_KEY__PROJ_KRUISPAD`, with the drive id as `GOOGLE_DRIVE_SHARED_DRIVE_ID__PROJ_KRUISPAD`, synced to the GekkoFlow Vercel project. Never GitHub secrets. No new Vercel, Supabase or Bitwarden projects. Kruispad's Workspace must allow this external service account as a Shared Drive member.
+9. **Layout (Q8).** Folders `Year / Month`. Files named `date - payee - amount - ref`.
+10. **Retention (Q9).** Keep 7 years, then review. No automatic deletion.
+11. **Rethink archive (Q10).** Move the Rethink archive into the same Shared Drive, in a separate read-only folder.
+
+### Out of scope
+
+- The 7-day signed-link expiry in notification emails is unchanged. Any change gets a separate ticket.
+- No build, migration, new Google Cloud resource, new Cloudflare resource or new secret is created by this document. Build work is tracked in follow-up tickets.
 
 ## Strongest counter-argument
 
@@ -88,16 +100,9 @@ Adopt **(d) hybrid**.
 - (+) No change to the working upload path. Staff get a browsable archive in Kruispad's Workspace. Off-platform copy of each closed record.
 - (−) New Google service account, one Bitwarden secret and a Drive API dependency. Kruispad's Workspace admin must create the Shared Drive and allow the service account.
 - (−) Two stores to reason about. Drive is a copy and must not be edited as if it were the record.
-- Retention period is not decided here. South African rules for a nonprofit's financial records are typically 5 to 7 years. Confirm with Kruispad's accountant before setting any deletion rule. Nothing should be auto-deleted until then.
+- Retention: 7 years, then review. No automatic deletion.
 
-## Open questions
+## Remaining checks before the build
 
-1. Which Google Workspace edition does Kruispad have, and does it include shared drives?
-2. Who at Kruispad is the single Shared Drive organizer?
-3. Do Kruispad's Admin settings allow a service account from another organisation as a Shared Drive member?
-4. Is the 7-day signed URL in notification emails still wanted once records are also in Drive? (Separate from this decision. GT-723 does not change it.)
-5. Should the Rethink archive (basic export, and the full export if it ever arrives) move into the same Shared Drive?
-
-## Not decided here
-
-No build, migration, new Google Cloud resource, new Cloudflare resource or new secret is authorized by this document. Moving to Accepted needs Eswan's own approval on GT-725.
+1. Confirm Kruispad's Google Workspace edition supports Shared Drives (Q5).
+2. Confirm Kruispad's Admin settings allow the GekkoTech service account as a member of the Shared Drive.
