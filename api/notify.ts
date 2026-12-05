@@ -6,6 +6,12 @@ import {
   type EmailAction,
 } from "../src/lib/emailActions";
 import {
+  buildHtmlEmail,
+  buildHtmlSummary,
+  buildPlainSummary,
+  type EmailAttachment,
+} from "../src/lib/emailTemplates";
+import {
   appBaseUrl,
   assertNotifyAuthorized,
   createAdminClient,
@@ -41,67 +47,22 @@ async function mint(supabase: AdminClient, recipientId: string, requestId: strin
   return data as string;
 }
 
-async function signedAttachmentLinks(
+/** Sign attachment URLs (7-day expiry unchanged). File names come from DB. */
+async function resolveAttachments(
   supabase: AdminClient,
   attachments: AttachmentRow[],
-): Promise<string[]> {
-  const lines: string[] = [];
+): Promise<EmailAttachment[]> {
+  const out: EmailAttachment[] = [];
   for (const att of attachments) {
     const { data, error } = await supabase.storage
       .from("kruispad-attachments")
       .createSignedUrl(att.storage_path, 60 * 60 * 24 * 7);
-    if (error || !data?.signedUrl) {
-      lines.push(`- ${att.file_name}`);
-      continue;
-    }
-    lines.push(`- ${att.file_name}: ${data.signedUrl}`);
+    out.push({
+      fileName: att.file_name,
+      signedUrl: error || !data?.signedUrl ? null : data.signedUrl,
+    });
   }
-  return lines;
-}
-
-function summaryBlock(opts: {
-  beneficiary: string;
-  amount: number;
-  paymentType: string;
-  dateRequested: string;
-  description: string;
-  attachments: string[];
-  link: string;
-}): string {
-  const plainDesc = opts.description.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-  return [
-    `Beneficiary: ${opts.beneficiary}`,
-    `Amount: ZAR ${Number(opts.amount).toFixed(2)}`,
-    `Type: ${opts.paymentType}`,
-    `Date requested: ${opts.dateRequested}`,
-    `Description: ${plainDesc}`,
-    "",
-    "Attachments:",
-    ...(opts.attachments.length ? opts.attachments : ["- (none)"]),
-    "",
-    `View in app: ${opts.link}`,
-  ].join("\n");
-}
-
-function htmlEmail(opts: {
-  title: string;
-  intro: string;
-  summaryText: string;
-  buttons: { label: string; url: string; primary?: boolean }[];
-}): string {
-  const buttonHtml = opts.buttons
-    .map((b) => {
-      const bg = b.primary === false ? "#9b1c1c" : "#0b3d3a";
-      return `<a href="${b.url}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 18px;background:${bg};color:#ffffff;text-decoration:none;border-radius:6px;font-weight:700;">${b.label}</a>`;
-    })
-    .join("");
-  return `<!doctype html><html><body style="font-family:Figtree,Arial,sans-serif;color:#102a27;line-height:1.5;">
-  <h1 style="font-family:Georgia,serif;color:#0b3d3a;">${opts.title}</h1>
-  <p>${opts.intro}</p>
-  <pre style="white-space:pre-wrap;background:#f7f3ec;padding:12px;border-radius:8px;">${opts.summaryText.replace(/</g, "&lt;")}</pre>
-  <p>${buttonHtml}</p>
-  <p style="font-size:12px;color:#14605b;">Buttons open a secure one-time page. No password required. Links expire and can be used once.</p>
-  </body></html>`;
+  return out;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -155,19 +116,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const base = appBaseUrl();
   const appLink = `${base}/requests/${request.id}`;
-  const attachmentLines = await signedAttachmentLinks(
+  const resolvedAttachments = await resolveAttachments(
     supabase,
     (attachments ?? []) as AttachmentRow[],
   );
-  const summary = summaryBlock({
-    beneficiary: request.beneficiary_name,
+  const summaryInput = {
+    beneficiary: request.beneficiary_name as string,
     amount: Number(request.amount),
-    paymentType: request.payment_type,
-    dateRequested: request.date_requested,
-    description: request.description,
-    attachments: attachmentLines,
+    paymentType: request.payment_type as string,
+    dateRequested: request.date_requested as string,
+    description: request.description as string,
+    attachments: resolvedAttachments,
     link: appLink,
-  });
+  };
+  const plainSummary = buildPlainSummary(summaryInput);
+  const htmlSummary = buildHtmlSummary(summaryInput);
   const subjectBase = `Kruispad — ${request.beneficiary_name}`;
   const action = body.action;
 
@@ -203,11 +166,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       messages.push({
         to: [person.email],
         subject,
-        text: `${intro}\n\n${summary}\n\nActions (open in browser — do not reply):\n${textButtons.join("\n")}`,
-        html: htmlEmail({
+        text: `${intro}\n\n${plainSummary}\n\nActions (open in browser — do not reply):\n${textButtons.join("\n")}`,
+        html: buildHtmlEmail({
           title: subject,
           intro,
-          summaryText: summary,
+          summaryHtml: htmlSummary,
           buttons,
         }),
       });
@@ -242,11 +205,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       messages.push({
         to: [initiator.email],
         subject: `${subjectBase} — partial approval`,
-        text: `One approver has approved. Awaiting the second approval.\n\n${summary}`,
-        html: htmlEmail({
+        text: `One approver has approved. Awaiting the second approval.\n\n${plainSummary}`,
+        html: buildHtmlEmail({
           title: `${subjectBase} — partial approval`,
           intro: "One approver has approved. Awaiting the second approval.",
-          summaryText: summary,
+          summaryHtml: htmlSummary,
           buttons: [{ label: "Open request", url: appLink }],
         }),
       });
@@ -260,11 +223,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       messages.push({
         to: [initiator.email],
         subject: `${subjectBase} — declined (returned to Drafted)`,
-        text: `Your request was declined and returned to Drafted. Sign in with a magic link to revise.\n\n${summary}\n\nMagic link sign-in: ${base}/login`,
-        html: htmlEmail({
+        text: `Your request was declined and returned to Drafted. Sign in with a magic link to revise.\n\n${plainSummary}\n\nMagic link sign-in: ${base}/login`,
+        html: buildHtmlEmail({
           title: `${subjectBase} — declined`,
           intro: "Your request was declined and returned to Drafted. Use a magic link to sign in and revise.",
-          summaryText: summary,
+          summaryHtml: htmlSummary,
           buttons: [{ label: "Magic link sign-in", url: `${base}/login` }],
         }),
       });
@@ -281,11 +244,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       messages.push({
         to: [initiator.email],
         subject: `${subjectBase} — paid`,
-        text: `Payment was executed. Pending document print/file.\n\n${summary}`,
-        html: htmlEmail({
+        text: `Payment was executed. Pending document print/file.\n\n${plainSummary}`,
+        html: buildHtmlEmail({
           title: `${subjectBase} — paid`,
           intro: "Payment was executed. Pending document print/file.",
-          summaryText: summary,
+          summaryHtml: htmlSummary,
           buttons: [{ label: "Open request", url: appLink }],
         }),
       });
@@ -295,11 +258,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       messages.push({
         to: [initiator.email],
         subject: `${subjectBase} — document printed`,
-        text: `Document printed/filed. Workflow complete.\n\n${summary}`,
-        html: htmlEmail({
+        text: `Document printed/filed. Workflow complete.\n\n${plainSummary}`,
+        html: buildHtmlEmail({
           title: `${subjectBase} — document printed`,
           intro: "Document printed/filed. Workflow complete.",
-          summaryText: summary,
+          summaryHtml: htmlSummary,
           buttons: [{ label: "Open request", url: appLink }],
         }),
       });
