@@ -23,9 +23,9 @@ Digitise Kruispad expense submission, **parallel dual approval** (Fred Louw + An
 | Frontend | React 19 + Vite + TypeScript + Tailwind | `base` / `basename` = `/kruispad` |
 | Auth / DB / Storage | **Existing shared Supabase** | Schema **`kruispad`** only — no new Supabase project ([ADR-0003](adr/0003-email-action-links-and-shared-schema.md)) |
 | State machine | `kruispad` RPCs (`SECURITY DEFINER`) + `audit_events` | Concurrent dual approval under row lock |
-| Email actions | SendGrid + `/kruispad/action/:token` | Reuse `SENDGRID_API_KEY` / `SENDGRID_FROM_EMAIL`; single-use tokens; no HTML forms in email |
+| Email actions | SendGrid + `/kruispad/action/:token` | `SENDGRID_API_KEY__GEKKOTECH` / `SENDGRID_FROM__KRUISPAD` (dual-read host unsuffixed); single-use tokens; no HTML forms in email |
 | Auth UX | Magic link (`shouldCreateUser: false`) | Invite-only profiles; approvers/finance/admin act via email links |
-| Secrets | Bitwarden (`bws`) | `SUPABASE_*__SHARED` + existing SendGrid names + `APP_BASE_URL__PROJ_KRUISPAD` + notify secret |
+| Secrets | Bitwarden (`bws`) | `SUPABASE_*__SHARED` + SendGrid + `APP_BASE_URL__KRUISPAD` + notify secret (ADR-0006 dual-read legacy `__PROJ_*`) |
 
 Decision records: [ADR-0001](adr/0001-stack-and-host.md), [ADR-0002](adr/0002-parallel-approval-state-machine.md), [ADR-0003](adr/0003-email-action-links-and-shared-schema.md). Mount: [GEKKOFLOW_HOSTING.md](GEKKOFLOW_HOSTING.md).
 
@@ -82,7 +82,7 @@ GekkoFlow **hosts** this app (same Vercel project) and links from Finance:
 
 | Concern | Contract |
 |---------|----------|
-| Base URL | Production `https://gekkoflow.com/kruispad` (`APP_BASE_URL__PROJ_KRUISPAD`); local `http://localhost:5173/kruispad` |
+| Base URL | Production `https://gekkoflow.com/kruispad` (`APP_BASE_URL__KRUISPAD`; legacy `APP_BASE_URL__PROJ_KRUISPAD`); local `http://localhost:5173/kruispad` |
 | Deep links | `/` dashboard · `/requests/new` · `/requests/:id` · `/my-requests` · `/queues/approval` · `/queues/payment` · `/queues/print` · `/all-requests` · `/login` · `/action/:token` |
 | Auth | Shared Supabase Auth magic link. Roles in `kruispad.profiles`. |
 | Hub chrome | Finance L2 **Kruispad** → full-page navigation to `/kruispad/` (leaves GekkoFlow SPA) |

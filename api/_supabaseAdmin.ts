@@ -1,13 +1,8 @@
 import type { VercelRequest } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
+import { appBaseUrlEnv, env, kruispadNotifySecret } from "./_env";
 
-export function env(name: string, ...aliases: string[]): string | undefined {
-  for (const key of [name, ...aliases]) {
-    const value = process.env[key];
-    if (value) return value;
-  }
-  return undefined;
-}
+export { env } from "./_env";
 
 export type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -27,10 +22,7 @@ export function createAdminClient() {
 }
 
 export function appBaseUrl(): string {
-  return (
-    env("APP_BASE_URL__PROJ_KRUISPAD", "APP_BASE_URL", "VITE_APP_BASE_URL") ??
-    "http://localhost:5173/kruispad"
-  );
+  return appBaseUrlEnv() ?? "http://localhost:5173/kruispad";
 }
 
 /** Host origin for /api/kruispad/* (APP_BASE_URL includes the /kruispad mount path). */
@@ -50,11 +42,11 @@ function headerValue(req: VercelRequest, name: string): string | undefined {
 
 /**
  * Authorize POST /api/kruispad/notify:
- * 1) shared secret `KRUISPAD_NOTIFY_SECRET__PROJ_KRUISPAD` via header, or
+ * 1) shared secret `KRUISPAD_NOTIFY_SECRET__KRUISPAD` (legacy `__PROJ_KRUISPAD`) via header, or
  * 2) valid Supabase user JWT (Bearer).
  */
 export async function assertNotifyAuthorized(req: VercelRequest): Promise<void> {
-  const expected = env("KRUISPAD_NOTIFY_SECRET__PROJ_KRUISPAD", "KRUISPAD_NOTIFY_SECRET");
+  const expected = kruispadNotifySecret();
   const provided =
     headerValue(req, "x-kruispad-notify-secret") ??
     headerValue(req, "x-kruispad-notify-key");
