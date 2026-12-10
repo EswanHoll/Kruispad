@@ -5,11 +5,11 @@ import {
   buildActionUrl,
   type EmailAction,
 } from "../src/lib/emailActions";
+import { sendgridApiKeyEnv, sendgridFromEnv } from "./_env";
 import {
   appBaseUrl,
   assertNotifyAuthorized,
   createAdminClient,
-  env,
   type AdminClient,
 } from "./_supabaseAdmin";
 
@@ -306,11 +306,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
-  // Reuse GekkoFlow / BWS SendGrid names — no new API key.
-  const sendgridKey = env("SENDGRID_API_KEY", "SENDGRID_API_KEY__ORG");
-  const from =
-    env("SENDGRID_FROM_EMAIL", "SENDGRID_FROM__PROJ_KRUISPAD", "SENDGRID_FROM") ??
-    "noreply@gekkoflow.com";
+  // ADR-0006 dual-read: scoped BWS names first, then host unsuffixed names.
+  const sendgridKey = sendgridApiKeyEnv();
+  const from = sendgridFromEnv() ?? "noreply@gekkoflow.com";
 
   if (!sendgridKey) {
     res.status(202).json({
