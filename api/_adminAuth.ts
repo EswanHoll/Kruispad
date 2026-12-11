@@ -1,7 +1,7 @@
 import type { VercelRequest } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
-import { env } from "./_env";
-import { createAdminClient } from "./_supabaseAdmin";
+import { env } from "./_env.js";
+import { createAdminClient } from "./_supabaseAdmin.js";
 
 function headerValue(req: VercelRequest, name: string): string | undefined {
   const raw = req.headers[name] ?? req.headers[name.toLowerCase()];

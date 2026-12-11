@@ -4,14 +4,14 @@ import {
   actionButtonLabel,
   buildActionUrl,
   type EmailAction,
-} from "../src/lib/emailActions";
-import { sendgridApiKeyEnv, sendgridFromEnv } from "./_env";
+} from "../src/lib/emailActions.js";
+import { sendgridApiKeyEnv, sendgridFromEnv } from "./_env.js";
 import {
   appBaseUrl,
   assertNotifyAuthorized,
   createAdminClient,
   type AdminClient,
-} from "./_supabaseAdmin";
+} from "./_supabaseAdmin.js";
 
 type NotifyBody = {
   requestId?: string;

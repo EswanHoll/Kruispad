@@ -1,4 +1,4 @@
-import type { WorkflowAction } from "./types";
+import type { WorkflowAction } from "./types.js";
 
 /** Actions that may be minted for email deep links. */
 export const EMAIL_ACTIONS = [
