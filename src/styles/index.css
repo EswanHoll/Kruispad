@@ -372,6 +372,74 @@ select {
   margin: 0;
 }
 
+.login-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  margin: 0 0 1rem;
+  padding: 0.25rem;
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--kp-sand) 55%, #ffffff);
+}
+
+.login-mode-toggle button {
+  border: none;
+  background: transparent;
+  border-radius: 0.5rem;
+  padding: 0.55rem 0.4rem;
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: var(--kp-navy);
+  cursor: pointer;
+}
+
+.login-mode-toggle button.active {
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(29, 53, 87, 0.12);
+}
+
+.login-text-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--kp-primary-2);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.login-text-link:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.login-divider {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.1rem 0;
+  color: color-mix(in srgb, var(--kp-ink) 55%, transparent);
+  font-size: 0.85rem;
+}
+
+.login-divider::before,
+.login-divider::after {
+  content: "";
+  height: 1px;
+  background: color-mix(in srgb, var(--kp-navy) 18%, transparent);
+}
+
+.btn-google {
+  background: #ffffff;
+  color: var(--kp-navy);
+  border: 1px solid color-mix(in srgb, var(--kp-navy) 28%, transparent);
+}
+
+.btn-google:hover {
+  background: color-mix(in srgb, var(--kp-mist) 50%, #ffffff);
+}
+
 @keyframes rise-in {
   from {
     opacity: 0;

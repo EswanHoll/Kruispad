@@ -25,7 +25,7 @@ Digitise Kruispad expense submission, **parallel dual approval** (Fred Louw + An
 | Auth / DB / Storage | **Dedicated Supabase `Kruispad-DB`** | Schema **`kruispad`** remains; dual-read `SUPABASE_*__KRUISPAD` → `__SHARED` during cutover |
 | State machine | `kruispad` RPCs (`SECURITY DEFINER`) + `audit_events` | Concurrent dual approval under row lock |
 | Email actions | SendGrid + `/action/:token` | `SENDGRID_API_KEY__GEKKOTECH` / `SENDGRID_FROM__KRUISPAD` (dual-read host unsuffixed); single-use tokens; no HTML forms in email |
-| Auth UX | Magic link (`shouldCreateUser: false`) + Google OAuth | Invite-only profiles; OAuth domains `@kruispadhazeldean.co.za` + `@gekkotech.co.za`; approvers/finance/admin act via email links |
+| Auth UX | Email+password, magic link (`shouldCreateUser: false`), Google OAuth | Invite-only profiles; admin invite provisions Auth user + set-password email; OAuth domains `@kruispadhazeldean.co.za` + `@gekkotech.co.za`; approvers/finance/admin act via email links |
 | Secrets | Bitwarden (`bws`) | `SUPABASE_*__KRUISPAD` + SendGrid + `APP_BASE_URL__KRUISPAD` + notify secret (ADR-0006 dual-read) |
 
 Decision records: [ADR-0005](adr/0005-dedicated-projects.md) (host + data plane), [ADR-0002](adr/0002-parallel-approval-state-machine.md), [ADR-0003](adr/0003-email-action-links-and-shared-schema.md) (email links + schema name; shared-project portion superseded), [ADR-0001](adr/0001-stack-and-host.md) (hosting superseded). Historical mount: [GEKKOFLOW_HOSTING.md](GEKKOFLOW_HOSTING.md).
@@ -79,8 +79,9 @@ Macro statuses: `drafted` → `submitted` → `fully_approved` → `paid` → `d
 | Concern | Contract |
 |---------|----------|
 | Base URL | Production `https://app.kruispadhazeldean.co.za` (`APP_BASE_URL__KRUISPAD`); local `http://localhost:5173` |
-| Deep links | `/` dashboard · `/requests/new` · `/requests/:id` · `/my-requests` · `/queues/approval` · `/queues/payment` · `/queues/print` · `/all-requests` · `/login` · `/action/:token` |
-| Auth | Dedicated Supabase Auth magic link (+ Google OAuth domain allowlist). Roles in `kruispad.profiles`. |
+| Deep links | `/` dashboard · `/requests/new` · `/requests/:id` · `/my-requests` · `/queues/*` · `/all-requests` · `/login` · `/auth/callback` · `/set-password` · `/action/:token` |
+| APIs | `POST /api/notify` · `GET\|POST /api/action` · `POST /api/admin/invite` (admin JWT) |
+| Auth | Dedicated Supabase Auth: password, magic link, Google OAuth (domain allowlist). Roles in `kruispad.profiles`. Redirect allowlist must include `/auth/callback` and `/set-password` (covered by `https://app.kruispadhazeldean.co.za/**`). |
 | Hub | Not in this release — GekkoFlow Finance link deferred ([ADR-0005](adr/0005-dedicated-projects.md)) |
 
 Data plane stays `kruispad.*` on **Kruispad-DB**. Do not drop the old schema on GekkoFlow-DB until migration is verified.

@@ -32,11 +32,17 @@ export function UsersPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      await inviteUser(email.trim(), fullName.trim(), role);
-      toast.success("Invite recorded — provision the Auth user, then they can magic-link in");
+      const result = await inviteUser(email.trim(), fullName.trim(), role);
+      toast.success(
+        result.mode === "recovery"
+          ? "Invite saved — existing account emailed a password-reset link"
+          : "Invite sent — they got an email to set their password",
+      );
       setEmail("");
       setFullName("");
       setRole("initiator");
+      const next = await listProfiles();
+      setRows(next);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Invite failed");
     } finally {
@@ -48,9 +54,9 @@ export function UsersPage() {
     <div className="rise">
       <h1 style={{ marginTop: 0 }}>Users</h1>
       <p>
-        Profiles are <strong>invite-only</strong>. Record an invite here, then create the Auth user
-        (operator). Magic link uses <code>shouldCreateUser: false</code> — no open sign-up. Do not
-        seed real emails in git.
+        Profiles are <strong>invite-only</strong>. Saving an invite records{" "}
+        <code>kruispad.invites</code> and emails the person a link to set their password (Supabase
+        Auth). Open sign-up stays off. Do not seed real emails in git.
       </p>
 
       <form className="panel" onSubmit={onInvite} style={{ marginBottom: 16 }}>
@@ -88,7 +94,7 @@ export function UsersPage() {
           </select>
         </div>
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Save invite"}
+          {busy ? "Sending invite…" : "Send invite"}
         </button>
       </form>
 
