@@ -40,6 +40,10 @@ _Avoid_: Magic link (that is the Requestor sign-in), token URL
 The attachment Finance adds to show a Paid request was settled.
 _Avoid_: Receipt, bank reference
 
+**Invite**:
+An Admin's record that lets one email address get a profile with one Role. There is no self-signup.
+_Avoid_: Registration, onboarding
+
 **Audit Trail**:
 The permanent record of every step on a Payment Request: who, what, when, channel and reason.
 _Avoid_: Log, history

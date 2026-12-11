@@ -5,6 +5,8 @@
 **Date:** June 23, 2026
 **Version:** 1.3
 
+> **v1.4 note (2026-12-11):** Where this spec conflicts with [`CONTEXT.md`](../CONTEXT.md), [ADR-0007](../docs/architecture/adr/0007-action-link-identity.md) or [ADR-0008](../docs/architecture/adr/0008-paid-records-the-step.md), those win. Summary of changes: roles are Requestor, Approver 1, Approver 2, Finance and Admin (not named people); Admin has no approve or pay powers; both approvals always required; Proof of Payment required before Paid; final state is Filed; new Cancelled state; reminders after 3 and 7 days; upload limits 10 MB per file, 5 files per request, 3 POP files; Paid totals are "recorded, not reconciled". Sections below are unchanged v1.3 text.
+
 ---
 
 ## 1. Project Brief
