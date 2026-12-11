@@ -25,6 +25,8 @@ jobs:
         run: pnpm typecheck
       - name: Test
         run: pnpm test
+      - name: API ESM smoke
+        run: pnpm test:api-esm
       - name: Build
         run: pnpm build
         env:

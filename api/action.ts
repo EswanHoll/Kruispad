@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { actionRequiresReason, isEmailAction } from "../src/lib/emailActions";
-import { kruispadNotifySecret } from "./_env";
-import { apiOrigin, createAdminClient } from "./_supabaseAdmin";
+import { actionRequiresReason, isEmailAction } from "../src/lib/emailActions.js";
+import { kruispadNotifySecret } from "./_env.js";
+import { apiOrigin, createAdminClient } from "./_supabaseAdmin.js";
 
 /**
  * GET  ?token=… → peek token + request summary (no login)

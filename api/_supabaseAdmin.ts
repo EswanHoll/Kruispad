@@ -1,8 +1,8 @@
 import type { VercelRequest } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
-import { appBaseUrlEnv, env, kruispadNotifySecret } from "./_env";
+import { appBaseUrlEnv, env, kruispadNotifySecret } from "./_env.js";
 
-export { env } from "./_env";
+export { env } from "./_env.js";
 
 export type AdminClient = ReturnType<typeof createAdminClient>;
 

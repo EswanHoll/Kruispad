@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { assertAdminCaller, createUserScopedClient } from "../_adminAuth";
-import { appBaseUrl, createAdminClient } from "../_supabaseAdmin";
-import { parseInviteBody, provisionInvitedAccount } from "./inviteLogic";
+import { assertAdminCaller, createUserScopedClient } from "../_adminAuth.js";
+import { appBaseUrl, createAdminClient } from "../_supabaseAdmin.js";
+import { parseInviteBody, provisionInvitedAccount } from "./inviteLogic.js";
 
 /**
  * POST /api/admin/invite
