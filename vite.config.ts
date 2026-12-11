@@ -3,8 +3,8 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 
-/** Mounted under GekkoFlow at /kruispad/ (ADR-0001). Local override: VITE_BASE_PATH=/ */
-const base = process.env.VITE_BASE_PATH ?? "/kruispad/";
+/** Standalone app at root (ADR-0005). Local override: VITE_BASE_PATH=/kruispad/ if needed. */
+const base = process.env.VITE_BASE_PATH ?? "/";
 
 export default defineConfig({
   base,
