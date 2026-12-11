@@ -19,7 +19,7 @@ export function kruispadNotifySecret(): string | undefined {
   );
 }
 
-/** App / magic-link base URL (includes `/kruispad` mount). */
+/** App / magic-link base URL (standalone root, e.g. https://app.kruispadhazeldean.co.za). */
 export function appBaseUrlEnv(): string | undefined {
   return env(
     "APP_BASE_URL__KRUISPAD",

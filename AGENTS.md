@@ -18,7 +18,7 @@ Challenge in the work product. This stance does **not** override HARD RULEs.
 
 ## HARD RULE — no sandbox product builds ([ADR-0015](https://github.com/EswanHoll/GekkoStack/blob/main/docs/portfolio-architecture/decisions/ADR-0015-no-sandbox-product-builds.md))
 
-**Never build a product in a sandbox** (Grok Build / live preview, Cursor Cloud throwaway VM, Manus preview) unless the operator has explicitly approved that job. Implement in **this product repo**, merge to **`main`**, mount into the **existing GekkoFlow Vercel project** + shared Supabase (`kruispad` schema) per `docs/architecture/`. Portfolio: GekkoStack ADR-0015.
+**Never build a product in a sandbox** (Grok Build / live preview, Cursor Cloud throwaway VM, Manus preview) unless the operator has explicitly approved that job. Implement in **this product repo**, merge to **`main`**, deploy via the **dedicated Vercel project `kruispad`** + **Kruispad-DB** Supabase (schema `kruispad`) per `docs/architecture/` and [ADR-0005](docs/architecture/adr/0005-dedicated-projects.md). Portfolio: GekkoStack ADR-0015.
 
 ## LOCKED — operator protocol
 
@@ -50,15 +50,15 @@ Put one ready-to-copy prompt in a fenced `text` block. Do not message the other 
 
 Policy: GekkoStack [LINEAR_TASK_BOARD.md](https://github.com/EswanHoll/GekkoStack/blob/main/docs/portfolio-architecture/LINEAR_TASK_BOARD.md) ([ADR-0012](https://github.com/EswanHoll/GekkoStack/blob/main/docs/portfolio-architecture/decisions/ADR-0012-linear-task-board-for-all-cursor-agents.md)).
 
-Tracking issue for v1: [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1).
+Tracking issues: [CT-1](https://linear.app/gekkotech/issue/CT-1/kruispad-decouple-to-dedicated-supabase-vercel-projects) (standalone cutover), [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1) (v1 product).
 
 ## Product
 
 - **Spec (source of truth for workflow behaviour):** [`WorkflowApp/Payment_Request_Approval_Workflow_Spec.md`](WorkflowApp/Payment_Request_Approval_Workflow_Spec.md) v1.3; design index: [`docs/designs/`](docs/designs/).
-- **Stack / host (overrides spec §2.1):** React + Vite + TypeScript + Tailwind **mounted on the existing GekkoFlow Vercel project** at `/kruispad/` (APIs `/api/kruispad/*`); **shared Supabase** schema **`kruispad`**. Do **not** create a Kruispad Vercel or Supabase project. See [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md), [ADR-0001](docs/architecture/adr/0001-stack-and-host.md), [GEKKOFLOW_HOSTING.md](docs/architecture/GEKKOFLOW_HOSTING.md), [ADR-0003](docs/architecture/adr/0003-email-action-links-and-shared-schema.md).
-- **Auth UX:** Magic-link for initiators; email action links (single-use tokens) for approvers/finance/admin — no HTML forms in email.
-- **Secrets:** Bitwarden only; reuse `SUPABASE_*__SHARED` and SendGrid. Canonical ADR-0006 names: `APP_BASE_URL__KRUISPAD`, `KRUISPAD_NOTIFY_SECRET__KRUISPAD`, `SENDGRID_FROM__KRUISPAD` (dual-read legacy `__PROJ_KRUISPAD` / host unsuffixed). Inventory: [`docs/architecture/SECRETS_INVENTORY.md`](docs/architecture/SECRETS_INVENTORY.md). **Never print secret values. Never GitHub secrets. Never a new BWS project.**
-- **Hub:** GekkoFlow hosts and links this app (Finance → `/kruispad/`); see architecture § GekkoFlow linking.
+- **Stack / host (overrides spec §2.1):** React + Vite + TypeScript + Tailwind on **dedicated Vercel project `kruispad`** (SPA `/`, APIs `/api/*`); **dedicated Supabase `Kruispad-DB`**, schema **`kruispad`**. Domain `app.kruispadhazeldean.co.za`. See [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md), [ADR-0005](docs/architecture/adr/0005-dedicated-projects.md). ADR-0005 supersedes mount/shared-project decisions in [ADR-0001](docs/architecture/adr/0001-stack-and-host.md) and [ADR-0003](docs/architecture/adr/0003-email-action-links-and-shared-schema.md).
+- **Auth UX:** Magic-link for initiators (+ Google OAuth domain-restricted); email action links (single-use tokens) for approvers/finance/admin — no HTML forms in email.
+- **Secrets:** Bitwarden only; prefer `SUPABASE_*__KRUISPAD` (dual-read `__SHARED` during cutover) and SendGrid. Canonical ADR-0006 names: `APP_BASE_URL__KRUISPAD`, `KRUISPAD_NOTIFY_SECRET__KRUISPAD`, `SENDGRID_FROM__KRUISPAD` (dual-read legacy `__PROJ_KRUISPAD` / host unsuffixed). Inventory: [`docs/architecture/SECRETS_INVENTORY.md`](docs/architecture/SECRETS_INVENTORY.md). **Never print secret values. Never GitHub secrets. Never a new BWS project.**
+- **Hub:** Standalone for now; GekkoFlow Finance link deferred ([ADR-0005](docs/architecture/adr/0005-dedicated-projects.md)).
 
 ## Documentation
 

@@ -14,11 +14,11 @@ A small, purpose-built Payment Request Approval Workflow:
 Approvers, Finance and Admin act through **email action links** (signed, single-use tokens) with no login. Initiators sign in with an **invite-only magic link**. Every step is written to an **audit trail**.
 
 ## Principles
-- **Minimal cost.** An NPO should not pay per-seat workflow fees. The app runs inside the existing GekkoFlow Vercel project and the existing shared Supabase (schema `kruispad`), and sends email through the existing SendGrid account. No new Vercel, Supabase or Bitwarden projects.
+- **Minimal cost.** An NPO should not pay per-seat workflow fees. The app runs on a dedicated Vercel project (`kruispad`) and dedicated Supabase Micro (`Kruispad-DB`, schema `kruispad`), and sends email through the existing SendGrid account. No new Bitwarden project ([ADR-0005](docs/architecture/adr/0005-dedicated-projects.md)).
 - **Simple for four people.** The workflow has four users today: Fred, Anton, Frikkie and Elsje, plus an admin. Clarity beats configurability.
 - **Audit first.** Who requested, who approved, who paid and who filed it, with timestamps, is always recoverable.
 - **Invite-only and least privilege.** No self-signup. Privileged database functions are service-role only. No secrets or real users in git; secrets live in Bitwarden Secrets Manager (GekkoStack).
-- **Hubbed by GekkoFlow.** Hosted at `gekkoflow.com/kruispad`, like the other GekkoTech custom apps.
+- **Standalone host.** Production at `https://app.kruispadhazeldean.co.za`. GekkoFlow hub link deferred.
 
 ## History migration
 Rethink's legacy payment requests are imported so Kruispad keeps one continuous record and an audit report. The basic-field export covers 2,238 requests. The full export (custom fields, history, attachments) has been requested from Rethink's support (Dewey). The import starts only once that data arrives.
@@ -27,7 +27,7 @@ Rethink's legacy payment requests are imported so Kruispad keeps one continuous 
 - All four users plus the admin are invited and can act on a request end to end.
 - A real request has gone from submission to payment and filing using only email links and the app.
 - Rethink history is imported, or archived and reported, with an audit trail.
-- Running cost is effectively zero beyond the existing shared infrastructure.
+- Running cost stays low (Supabase Micro + Vercel usage) with no per-seat SaaS fees.
 
 ## Not in scope (v1)
-Multi-tenant use, general-purpose workflow building, new infrastructure, accounting integration, and payment execution inside the app. Finance still pays through the bank.
+Multi-tenant use, general-purpose workflow building, accounting integration, and payment execution inside the app. Finance still pays through the bank.

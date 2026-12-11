@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/auth/useAuth";
+import { APP_BASENAME } from "@/lib/paths";
 import { supabase } from "@/lib/supabase";
 
 export function LoginPage() {
@@ -18,9 +19,8 @@ export function LoginPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      const basename = "/kruispad";
       const path = from === "/login" ? "/" : from;
-      const redirectTo = `${window.location.origin}${basename}${path === "/" ? "/" : path}`;
+      const redirectTo = `${window.location.origin}${APP_BASENAME}${path === "/" ? "/" : path}`;
       const { error } = await supabase.auth.signInWithOtp({
         email: email.trim(),
         options: {
@@ -57,7 +57,7 @@ export function LoginPage() {
         </p>
         {!configured && (
           <p style={{ color: "var(--kp-danger)", fontWeight: 600 }}>
-            Frontend Supabase env vars are missing. Sync from Bitwarden (`SUPABASE_*__SHARED`).
+            Frontend Supabase env vars are missing. Sync from Bitwarden (`SUPABASE_*__KRUISPAD`).
           </p>
         )}
         {sent ? (

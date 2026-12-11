@@ -2,8 +2,8 @@
 
 | Doc | Purpose |
 |-----|---------|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | System map: stack, host, context, GekkoFlow hub linking |
-| [GEKKOFLOW_HOSTING.md](GEKKOFLOW_HOSTING.md) | Mount contract: `/kruispad/` on GekkoFlow Vercel |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | System map: stack, dedicated host, production URLs |
+| [GEKKOFLOW_HOSTING.md](GEKKOFLOW_HOSTING.md) | **Historical** mount contract (superseded by ADR-0005) |
 | [SECRETS_INVENTORY.md](SECRETS_INVENTORY.md) | Secret **names** only (Bitwarden / ADR-0017) |
 | [adr/](adr/) | Product ADRs |
 | [diagrams/](diagrams/) | Mermaid extracts (optional; context also embedded in ARCHITECTURE.md) |
@@ -12,4 +12,4 @@ Inherited portfolio standards: [GekkoStack DOCS_STD](https://github.com/EswanHol
 
 Workflow behaviour source of truth: [Payment Request Approval Workflow Spec v1.3](../../WorkflowApp/Payment_Request_Approval_Workflow_Spec.md). Design index: [docs/designs/](../designs/).
 
-Shared Supabase schema `kruispad` + email action links: [ADR-0003](adr/0003-email-action-links-and-shared-schema.md).
+Dedicated projects: [ADR-0005](adr/0005-dedicated-projects.md). Schema `kruispad` + email action links: [ADR-0003](adr/0003-email-action-links-and-shared-schema.md).

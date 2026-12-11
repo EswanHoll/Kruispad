@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
- * Build Kruispad artifacts for mounting into the GekkoFlow Vercel project.
+ * DEPRECATED (ADR-0005) — historical mount kit for GekkoFlow only.
+ * Production is the dedicated Vercel project `kruispad` at root (`pnpm build` → `dist`).
+ * Keep this script until the GekkoFlow mount is retired; do not use for new deploys.
+ *
  * Output: mount/public/kruispad/** and mount/api/kruispad/{notify,action}.js
  *
  * Bundles API handlers with dependencies (SendGrid, supabase-js) so the host
@@ -28,11 +31,13 @@ const viteEnv = {
   VITE_BASE_PATH: "/kruispad/",
   VITE_SUPABASE_URL:
     process.env.VITE_SUPABASE_URL ||
+    process.env.SUPABASE_URL__KRUISPAD ||
     process.env.SUPABASE_URL__SHARED ||
     process.env.SUPABASE_URL ||
     "",
   VITE_SUPABASE_ANON_KEY:
     process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY__KRUISPAD ||
     process.env.SUPABASE_ANON_KEY__SHARED ||
     process.env.SUPABASE_ANON_KEY ||
     "",
