@@ -130,7 +130,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (notifySecret) {
       notifyHeaders["x-kruispad-notify-secret"] = notifySecret;
     }
-    void fetch(`${apiOrigin()}/api/kruispad/notify`, {
+    void fetch(`${apiOrigin()}/api/notify`, {
       method: "POST",
       headers: notifyHeaders,
       body: JSON.stringify({ requestId: result.id, action: notifyAction }),

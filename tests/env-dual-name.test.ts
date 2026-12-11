@@ -100,27 +100,27 @@ describe("kruispadNotifySecret", () => {
 describe("appBaseUrlEnv", () => {
   it("prefers v2 over legacy when both are set", () => {
     clearTracked();
-    process.env.APP_BASE_URL__KRUISPAD = "https://gekkoflow.com/kruispad-v2";
-    process.env.APP_BASE_URL__PROJ_KRUISPAD = "https://gekkoflow.com/kruispad-legacy";
-    expect(appBaseUrlEnv()).toBe("https://gekkoflow.com/kruispad-v2");
+    process.env.APP_BASE_URL__KRUISPAD = "https://app.kruispadhazeldean.co.za";
+    process.env.APP_BASE_URL__PROJ_KRUISPAD = "https://gekkoflow.com/kruispad";
+    expect(appBaseUrlEnv()).toBe("https://app.kruispadhazeldean.co.za");
   });
 
   it("uses legacy when v2 is unset", () => {
     clearTracked();
-    process.env.APP_BASE_URL__PROJ_KRUISPAD = "https://gekkoflow.com/kruispad-legacy";
-    expect(appBaseUrlEnv()).toBe("https://gekkoflow.com/kruispad-legacy");
+    process.env.APP_BASE_URL__PROJ_KRUISPAD = "https://gekkoflow.com/kruispad";
+    expect(appBaseUrlEnv()).toBe("https://gekkoflow.com/kruispad");
   });
 
   it("uses v2 when legacy is unset", () => {
     clearTracked();
-    process.env.APP_BASE_URL__KRUISPAD = "https://gekkoflow.com/kruispad-v2";
-    expect(appBaseUrlEnv()).toBe("https://gekkoflow.com/kruispad-v2");
+    process.env.APP_BASE_URL__KRUISPAD = "https://app.kruispadhazeldean.co.za";
+    expect(appBaseUrlEnv()).toBe("https://app.kruispadhazeldean.co.za");
   });
 
   it("falls back to unsuffixed APP_BASE_URL", () => {
     clearTracked();
-    process.env.APP_BASE_URL = "http://localhost:5173/kruispad";
-    expect(appBaseUrlEnv()).toBe("http://localhost:5173/kruispad");
+    process.env.APP_BASE_URL = "http://localhost:5173";
+    expect(appBaseUrlEnv()).toBe("http://localhost:5173");
   });
 });
 

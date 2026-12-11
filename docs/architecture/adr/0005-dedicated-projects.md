@@ -40,7 +40,9 @@ Owner decisions from Grill session (2026-12-11):
 
 ## Related
 
-- [ADR-0001](0001-stack-and-host.md) (superseded hosting sections)
-- [ADR-0003](0003-email-action-links-and-shared-schema.md) (superseded shared-schema sections)
-- [SECRETS_INVENTORY.md](../SECRETS_INVENTORY.md)
+- [ADR-0001](0001-stack-and-host.md) (hosting / shared-project **superseded**)
+- [ADR-0003](0003-email-action-links-and-shared-schema.md) (shared-project portion **superseded**; schema name + email links remain)
+- [SECRETS_INVENTORY.md](../SECRETS_INVENTORY.md) (`SUPABASE_*__KRUISPAD`)
+- [ARCHITECTURE.md](../ARCHITECTURE.md)
 - [GEKKOFLOW_HOSTING.md](../GEKKOFLOW_HOSTING.md) (historical mount contract)
+- Plan: [2026-12-11-decouple.md](../../plans/2026-12-11-decouple.md)

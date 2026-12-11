@@ -2,9 +2,11 @@
 
 **Status:** Accepted (2026-12-05, approved by Eswan) · **Date:** 2026-12-05 · **Deciders:** Eswan Holl (owner)  
 **Linear:** [GT-725](https://linear.app/gekkotech/issue/GT-725/kruispad-decide-filepdf-storage-supabase-vs-cloudflare-r2-vs-google)  
-**Related:** [ADR-0001](0001-stack-and-host.md), [ADR-0003](0003-email-action-links-and-shared-schema.md), GekkoStack ADR-0006 (secret names) and ADR-0017 (Bitwarden Secrets Manager at runtime).
+**Related:** [ADR-0001](0001-stack-and-host.md), [ADR-0003](0003-email-action-links-and-shared-schema.md), [ADR-0005](0005-dedicated-projects.md), GekkoStack ADR-0006 (secret names) and ADR-0017 (Bitwarden Secrets Manager at runtime).
 
 > Accepted decision. Nothing in this ADR has been built, migrated or provisioned yet. Build work follows in separate tickets. The only email addresses recorded are the role and owner accounts Eswan named as Shared Drive managers. No staff emails or export data.
+>
+> **Host note (2026-12-11):** The “What the app uses today” table below is a 5 Dec 2026 snapshot of the GekkoFlow mount. Hosting moved to dedicated Vercel + Kruispad-DB per [ADR-0005](0005-dedicated-projects.md); storage decision in this ADR is unchanged.
 
 ## Question
 

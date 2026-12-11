@@ -1,8 +1,9 @@
 # ADR-0001 — Stack and host (supersedes spec §2.1)
 
-**Status:** Accepted · **Date:** 2026-10-27 · **Updated:** 2026-10-28 · **Deciders:** Eswan Holl (owner)  
+**Status:** Superseded (hosting / shared-project) · **Date:** 2026-10-27 · **Updated:** 2026-12-11 · **Deciders:** Eswan Holl (owner)  
 **Amended by:** [ADR-0003](0003-email-action-links-and-shared-schema.md) (shared Supabase + `kruispad` schema)  
-**Linear:** [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1)
+**Superseded by:** [ADR-0005](0005-dedicated-projects.md) (dedicated Vercel + Supabase; SPA at root)  
+**Linear:** [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1) · [CT-1](https://linear.app/gekkotech/issue/CT-1/kruispad-decouple-to-dedicated-supabase-vercel-projects)
 
 ## Context
 
@@ -10,7 +11,9 @@ Spec v1.3 §2.1 proposed Manus Web Dev (`web-db-user`): React/Vite/TS/Tailwind, 
 
 An earlier draft of this ADR assumed a **dedicated Kruispad Vercel project**. Owner decision (Eswan, 28 Oct 2026): Kruispad must **not** get its own Vercel or Supabase project. It runs inside the **existing GekkoFlow Vercel project** and the **existing shared GekkoFlow Supabase** (schema `kruispad`), presented/hubbed by GekkoFlow.
 
-## Decision
+**2026-12-11:** Owner reversed the shared-host decision. Dedicated Vercel + Supabase projects are accepted in [ADR-0005](0005-dedicated-projects.md). The portable app stack (React/Vite/TS/Tailwind + schema `kruispad` + Bitwarden) remains.
+
+## Decision (historical — hosting superseded)
 
 1. **Host:** Existing [GekkoFlow](https://github.com/EswanHoll/GekkoFlow) **Vercel project only**. No `VERCEL_PROJECT_ID__PROJ_KRUISPAD`. No standalone Kruispad `vercel.json` deploy target.
 2. **Mount:** SPA at **`/kruispad/`**; serverless APIs at **`/api/kruispad/*`** (`notify`, `action`). Vite `base` + React Router `basename` = `/kruispad`. GekkoFlow rewrites and Finance-hub link surface the app.
@@ -22,12 +25,9 @@ An earlier draft of this ADR assumed a **dedicated Kruispad Vercel project**. Ow
 
 ## Consequences
 
-- (+) Zero extra Vercel/Supabase bill; matches GekkoFlow hub story.
-- (+) RLS + Auth + Storage shared infrastructure with schema isolation.
-- (−) Owner exposes `kruispad` on PostgREST, mounts build artifacts into GekkoFlow, saves BWS rows (SECRETS_INVENTORY), and configures Auth Site URL / redirects for `/kruispad`.
-- (−) Auth users are shared-project Auth users; roles still live in `kruispad.profiles`.
-- (−) Deploy path is GekkoFlow’s `build:vercel` + mount kit — not a separate Kruispad Vercel project.
+- Historical (+) Zero extra Vercel/Supabase bill; matched GekkoFlow hub story.
+- Historical (−) Coupled deploys forced a GekkoFlow rebuild for every Kruispad change — addressed by ADR-0005.
 
 ## Mount contract
 
-See [GEKKOFLOW_HOSTING.md](../GEKKOFLOW_HOSTING.md). Kruispad remains its own git repo; GekkoFlow consumes a prepared mount (`dist` → `dist/public/kruispad`, bundled handlers → `api/kruispad/`).
+See [GEKKOFLOW_HOSTING.md](../GEKKOFLOW_HOSTING.md) (**historical**). Current host: [ADR-0005](0005-dedicated-projects.md) + [ARCHITECTURE.md](../ARCHITECTURE.md).

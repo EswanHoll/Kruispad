@@ -1,6 +1,6 @@
 # ARCHITECTURE — Kruispad Payment Request Workflow
 
-**Status:** Accepted · **Date:** 2026-10-28 · **Linear:** [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1)  
+**Status:** Accepted · **Date:** 2026-10-28 · **Updated:** 2026-12-11 · **Linear:** [CT-1](https://linear.app/gekkotech/issue/CT-1/kruispad-decouple-to-dedicated-supabase-vercel-projects) · [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1)  
 **Repo:** https://github.com/EswanHoll/Kruispad  
 **Behaviour spec:** [WorkflowApp/Payment_Request_Approval_Workflow_Spec.md](../../WorkflowApp/Payment_Request_Approval_Workflow_Spec.md) v1.3
 
@@ -12,22 +12,23 @@ Digitise Kruispad expense submission, **parallel dual approval** (Fred Louw + An
 
 - Multi-tenant SaaS (single organisation)
 - Sandbox / Manus preview as product host ([portfolio ADR-0015](https://github.com/EswanHoll/GekkoStack/blob/main/docs/portfolio-architecture/decisions/ADR-0015-no-sandbox-product-builds.md))
-- A separate Kruispad Vercel or Supabase project ([ADR-0001](adr/0001-stack-and-host.md))
+- GekkoFlow hub link in this release ([ADR-0005](adr/0005-dedicated-projects.md) — deferred)
 - Seeding real user accounts from this repo
+- Dropping the old shared-project `kruispad` schema before verified migration
 
 ## Stack (overrides spec §2.1)
 
 | Layer | Choice | Notes |
 |-------|--------|-------|
-| Host | **Existing GekkoFlow Vercel project** | Mount at `/kruispad/` + `/api/kruispad/*` — no own Vercel project |
-| Frontend | React 19 + Vite + TypeScript + Tailwind | `base` / `basename` = `/kruispad` |
-| Auth / DB / Storage | **Existing shared Supabase** | Schema **`kruispad`** only — no new Supabase project ([ADR-0003](adr/0003-email-action-links-and-shared-schema.md)) |
+| Host | **Dedicated Vercel project `kruispad`** | SPA at `/` + APIs at `/api/*`; domain `app.kruispadhazeldean.co.za` ([ADR-0005](adr/0005-dedicated-projects.md)) |
+| Frontend | React 19 + Vite + TypeScript + Tailwind | `base` / `basename` = `/` (empty basename) |
+| Auth / DB / Storage | **Dedicated Supabase `Kruispad-DB`** | Schema **`kruispad`** remains; dual-read `SUPABASE_*__KRUISPAD` → `__SHARED` during cutover |
 | State machine | `kruispad` RPCs (`SECURITY DEFINER`) + `audit_events` | Concurrent dual approval under row lock |
-| Email actions | SendGrid + `/kruispad/action/:token` | `SENDGRID_API_KEY__GEKKOTECH` / `SENDGRID_FROM__KRUISPAD` (dual-read host unsuffixed); single-use tokens; no HTML forms in email |
-| Auth UX | Magic link (`shouldCreateUser: false`) | Invite-only profiles; approvers/finance/admin act via email links |
-| Secrets | Bitwarden (`bws`) | `SUPABASE_*__SHARED` + SendGrid + `APP_BASE_URL__KRUISPAD` + notify secret (ADR-0006 dual-read legacy `__PROJ_*`) |
+| Email actions | SendGrid + `/action/:token` | `SENDGRID_API_KEY__GEKKOTECH` / `SENDGRID_FROM__KRUISPAD` (dual-read host unsuffixed); single-use tokens; no HTML forms in email |
+| Auth UX | Magic link (`shouldCreateUser: false`) + Google OAuth | Invite-only profiles; OAuth domains `@kruispadhazeldean.co.za` + `@gekkotech.co.za`; approvers/finance/admin act via email links |
+| Secrets | Bitwarden (`bws`) | `SUPABASE_*__KRUISPAD` + SendGrid + `APP_BASE_URL__KRUISPAD` + notify secret (ADR-0006 dual-read) |
 
-Decision records: [ADR-0001](adr/0001-stack-and-host.md), [ADR-0002](adr/0002-parallel-approval-state-machine.md), [ADR-0003](adr/0003-email-action-links-and-shared-schema.md). Mount: [GEKKOFLOW_HOSTING.md](GEKKOFLOW_HOSTING.md).
+Decision records: [ADR-0005](adr/0005-dedicated-projects.md) (host + data plane), [ADR-0002](adr/0002-parallel-approval-state-machine.md), [ADR-0003](adr/0003-email-action-links-and-shared-schema.md) (email links + schema name; shared-project portion superseded), [ADR-0001](adr/0001-stack-and-host.md) (hosting superseded). Historical mount: [GEKKOFLOW_HOSTING.md](GEKKOFLOW_HOSTING.md).
 
 ## Context (C4 L1)
 
@@ -39,10 +40,9 @@ C4Context
     Person(anton, "Anton Prinsloo", "Approver (parallel)")
     Person(finance, "Frikkie Geyser", "Finance — pay / decline")
     Person(admin, "Elsje / Admin", "Print queue + user admin")
-    System(app, "Kruispad Workflow", "SPA + API mounted on GekkoFlow Vercel")
-    System_Ext(supabase, "Shared Supabase", "Auth, Postgres schema kruispad, Storage")
+    System(app, "Kruispad Workflow", "SPA + API on dedicated Vercel project")
+    System_Ext(supabase, "Kruispad-DB Supabase", "Auth, Postgres schema kruispad, Storage")
     System_Ext(sendgrid, "SendGrid", "Existing org transactional email")
-    System_Ext(gekkoflow, "GekkoFlow", "Host Vercel project + Finance hub link")
     Rel(initiator, app, "Uses")
     Rel(fred, app, "Approves / declines")
     Rel(anton, app, "Approves / declines")
@@ -50,18 +50,16 @@ C4Context
     Rel(admin, app, "Prints / manages")
     Rel(app, supabase, "Auth, RLS data, files")
     Rel(app, sendgrid, "Notifications §2.7")
-    Rel(gekkoflow, app, "Serves /kruispad + hub link")
 ```
 
 ## Container sketch
 
 ```mermaid
 flowchart LR
-  Browser["Browser SPA\n/kruispad/"] --> GekkoVercel["GekkoFlow Vercel\nstatic + /api/kruispad/*"]
-  GekkoVercel --> SB[(Shared Supabase\nkruispad schema)]
-  GekkoVercel -->|"bws at runtime"| BWS["Bitwarden SM\nGekkoStack project"]
-  GekkoVercel --> SG[SendGrid]
-  Hub["GekkoFlow Finance hub"] -->|"full-page /kruispad/"| Browser
+  Browser["Browser SPA\n/"] --> Vercel["Vercel project kruispad\nstatic + /api/*"]
+  Vercel --> SB[(Kruispad-DB\nkruispad schema)]
+  Vercel -->|"bws at runtime"| BWS["Bitwarden SM\nGekkoStack project"]
+  Vercel --> SG[SendGrid]
 ```
 
 ## Roles → capabilities
@@ -76,29 +74,26 @@ flowchart LR
 
 Macro statuses: `drafted` → `submitted` → `fully_approved` → `paid` → `document_printed`. Decline at any approval/payment stage resets to `drafted` and clears approver fields.
 
-## GekkoFlow hub linking
-
-GekkoFlow **hosts** this app (same Vercel project) and links from Finance:
+## Production URLs
 
 | Concern | Contract |
 |---------|----------|
-| Base URL | Production `https://gekkoflow.com/kruispad` (`APP_BASE_URL__KRUISPAD`; legacy `APP_BASE_URL__PROJ_KRUISPAD`); local `http://localhost:5173/kruispad` |
+| Base URL | Production `https://app.kruispadhazeldean.co.za` (`APP_BASE_URL__KRUISPAD`); local `http://localhost:5173` |
 | Deep links | `/` dashboard · `/requests/new` · `/requests/:id` · `/my-requests` · `/queues/approval` · `/queues/payment` · `/queues/print` · `/all-requests` · `/login` · `/action/:token` |
-| Auth | Shared Supabase Auth magic link. Roles in `kruispad.profiles`. |
-| Hub chrome | Finance L2 **Kruispad** → full-page navigation to `/kruispad/` (leaves GekkoFlow SPA) |
-| Return | Optional `?from=gekkoflow` — UI shows “Back to GekkoFlow” → `https://gekkoflow.com` |
+| Auth | Dedicated Supabase Auth magic link (+ Google OAuth domain allowlist). Roles in `kruispad.profiles`. |
+| Hub | Not in this release — GekkoFlow Finance link deferred ([ADR-0005](adr/0005-dedicated-projects.md)) |
 
-Do not couple Kruispad schema tables into GekkoFlow-DB ORM. Data plane stays `kruispad.*` on shared Supabase.
+Data plane stays `kruispad.*` on **Kruispad-DB**. Do not drop the old schema on GekkoFlow-DB until migration is verified.
 
 ## Email action flow
 
 ```mermaid
 sequenceDiagram
-  participant App as GekkoFlow-hosted app
-  participant API as /api/kruispad/notify
+  participant App as Standalone app
+  participant API as /api/notify
   participant Mail as SendGrid
   participant User as Approver/Finance
-  participant Act as /kruispad/action/:token
+  participant Act as /action/:token
   participant DB as kruispad RPCs
 
   App->>DB: transition (session or prior email)
@@ -114,6 +109,6 @@ sequenceDiagram
 
 - Secrets: names only in git; values only in Bitwarden ([SECRETS_INVENTORY.md](SECRETS_INVENTORY.md)).
 - Attachments: private Storage bucket `kruispad-attachments` (PDF/JPG/PNG).
-- PostgREST must expose schema `kruispad` on the shared project.
+- PostgREST must expose schema `kruispad` on **Kruispad-DB**.
 - CI: lint, typecheck, test — no secrets in GitHub Actions.
-- Deploy: prepare mount → GekkoFlow `build:vercel`; apply migrations to shared Supabase with BWS-hydrated credentials.
+- Deploy: `pnpm build` → `dist` on Vercel project `kruispad` (no mount script required). Apply migrations to Kruispad-DB with BWS-hydrated credentials.
