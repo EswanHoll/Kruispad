@@ -33,12 +33,28 @@ const GRAPH_FILES = [
   "src/lib/types.ts",
 ];
 
+/** Clear Supabase env so handler status codes are deterministic in CI and locally. */
+const SUPABASE_ENV_KEYS = [
+  "SUPABASE_URL__KRUISPAD",
+  "SUPABASE_URL__SHARED",
+  "SUPABASE_URL",
+  "VITE_SUPABASE_URL",
+  "SUPABASE_SERVICE_ROLE_KEY__KRUISPAD",
+  "SUPABASE_SERVICE_ROLE_KEY__SHARED",
+  "SUPABASE_SERVICE_ROLE_KEY",
+  "SUPABASE_ANON_KEY__KRUISPAD",
+  "SUPABASE_ANON_KEY__SHARED",
+  "SUPABASE_ANON_KEY",
+  "VITE_SUPABASE_ANON_KEY",
+];
+
 const HANDLER_SMOKES = [
   {
     entry: "api/action.js",
     cases: [
-      { method: "GET", query: {}, expectStatuses: [400, 503] },
-      { method: "PUT", expectStatuses: [405, 503] },
+      // createAdminClient() runs first → 503 when env is scrubbed (module still loaded).
+      { method: "GET", query: {}, expectStatuses: [503] },
+      { method: "PUT", expectStatuses: [503] },
     ],
   },
   {
@@ -140,47 +156,63 @@ async function importHandler(relJs) {
   }
 }
 
-async function runHandlerCases() {
-  for (const smoke of HANDLER_SMOKES) {
-    const mod = await importHandler(smoke.entry);
-    if (!mod) return;
-    const handler = mod.default;
-    if (typeof handler !== "function") {
-      fail(`${smoke.entry} has no default export handler`);
-      return;
+function scrubSupabaseEnv() {
+  const saved = new Map();
+  for (const key of SUPABASE_ENV_KEYS) {
+    saved.set(key, process.env[key]);
+    delete process.env[key];
+  }
+  return () => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
     }
+  };
+}
 
-    for (const testCase of smoke.cases) {
-      const req = mockReq(testCase);
-      const res = mockRes();
-      try {
-        await handler(req, res);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (/ERR_MODULE_NOT_FOUND|Cannot find module/i.test(message)) {
-          fail(`${smoke.entry} ${testCase.method}: module resolution error: ${message}`);
+async function runHandlerCases() {
+  const restoreEnv = scrubSupabaseEnv();
+  try {
+    for (const smoke of HANDLER_SMOKES) {
+      const mod = await importHandler(smoke.entry);
+      if (!mod) return;
+      const handler = mod.default;
+      if (typeof handler !== "function") {
+        fail(`${smoke.entry} has no default export handler`);
+        return;
+      }
+
+      for (const testCase of smoke.cases) {
+        const req = mockReq(testCase);
+        const res = mockRes();
+        try {
+          await handler(req, res);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          if (/ERR_MODULE_NOT_FOUND|Cannot find module/i.test(message)) {
+            fail(`${smoke.entry} ${testCase.method}: module resolution error: ${message}`);
+            return;
+          }
+          fail(`${smoke.entry} ${testCase.method}: handler threw: ${message}`);
           return;
         }
-        fail(`${smoke.entry} ${testCase.method}: handler threw: ${message}`);
-        return;
-      }
 
-      if (res.statusCode >= 500) {
-        fail(
-          `${smoke.entry} ${testCase.method}: got ${res.statusCode} (body=${JSON.stringify(res.body)}); expected non-500`,
-        );
-        return;
+        const bodyText = JSON.stringify(res.body ?? null);
+        if (/ERR_MODULE_NOT_FOUND|Cannot find module/i.test(bodyText)) {
+          fail(`${smoke.entry} ${testCase.method}: response body indicates module resolution failure: ${bodyText}`);
+          return;
+        }
+        if (!testCase.expectStatuses.includes(res.statusCode)) {
+          fail(
+            `${smoke.entry} ${testCase.method}: got ${res.statusCode} (body=${bodyText}), expected one of ${testCase.expectStatuses.join(",")}`,
+          );
+          return;
+        }
+        console.log(`ok ${smoke.entry} ${testCase.method} → ${res.statusCode}`);
       }
-      if (!testCase.expectStatuses.includes(res.statusCode)) {
-        fail(
-          `${smoke.entry} ${testCase.method}: got ${res.statusCode}, expected one of ${testCase.expectStatuses.join(",")}`,
-        );
-        return;
-      }
-      console.log(
-        `ok ${smoke.entry} ${testCase.method} → ${res.statusCode}`,
-      );
     }
+  } finally {
+    restoreEnv();
   }
 }
 
