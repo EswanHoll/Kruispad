@@ -1,11 +1,13 @@
 import { API } from "./paths";
 import { supabase } from "./supabase";
 import type {
+  AppRole,
   AuditEvent,
   PaymentRequest,
   PaymentRequestInput,
   PaymentType,
   Profile,
+  RegistrationRequest,
   RequestAttachment,
   WorkflowAction,
 } from "./types";
@@ -43,16 +45,21 @@ export type InviteUserResult = {
   emailSent: boolean;
 };
 
+async function adminBearerToken(): Promise<string> {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  const token = sessionData.session?.access_token;
+  if (!token) throw new Error("Not signed in");
+  return token;
+}
+
 /** Admin invite: records `kruispad.invites` and provisions Auth user (email to set password). */
 export async function inviteUser(
   email: string,
   fullName: string,
   role: Profile["role"],
 ): Promise<InviteUserResult> {
-  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) throw sessionError;
-  const token = sessionData.session?.access_token;
-  if (!token) throw new Error("Not signed in");
+  const token = await adminBearerToken();
 
   const res = await fetch(API.invite, {
     method: "POST",
@@ -83,6 +90,80 @@ export async function inviteUser(
     mode: body.mode ?? "invite",
     emailSent: body.emailSent ?? true,
   };
+}
+
+export type RegisterSubmitResult = {
+  ok: true;
+  status: "pending" | "already_pending" | "already_active";
+};
+
+/** Public self-registration request (pending until admin approves). */
+export async function submitRegistration(
+  email: string,
+  fullName: string,
+  note: string,
+): Promise<RegisterSubmitResult> {
+  const res = await fetch(API.register, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, fullName, note }),
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    ok?: boolean;
+    status?: RegisterSubmitResult["status"];
+  };
+  if (!res.ok) {
+    if (body.error === "rate_limited") {
+      throw new Error("Too many requests — wait a minute and try again.");
+    }
+    throw new Error(body.error ?? `Registration failed (${res.status})`);
+  }
+  return { ok: true, status: body.status ?? "pending" };
+}
+
+export async function listPendingRegistrations(): Promise<RegistrationRequest[]> {
+  const { data, error } = await supabase
+    .from("registration_requests")
+    .select("*")
+    .eq("status", "pending")
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as RegistrationRequest[];
+}
+
+export type RegistrationDecisionResult =
+  | {
+      ok: true;
+      action: "approve";
+      email: string;
+      role: AppRole;
+      mode: "invite" | "recovery";
+      emailSent: boolean;
+    }
+  | { ok: true; action: "decline"; email: string };
+
+export async function decideRegistration(
+  id: string,
+  action: "approve" | "decline",
+  role: AppRole = "viewer",
+): Promise<RegistrationDecisionResult> {
+  const token = await adminBearerToken();
+  const res = await fetch(API.registrations, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ id, action, role }),
+  });
+  const body = (await res.json().catch(() => ({}))) as RegistrationDecisionResult & {
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(body.error ?? `Decision failed (${res.status})`);
+  }
+  return body;
 }
 
 export async function createRequest(input: PaymentRequestInput): Promise<PaymentRequest> {
@@ -258,7 +339,10 @@ export async function dashboardStats(
   userId: string,
 ): Promise<DashboardStats> {
   let pendingQuery = supabase.from("payment_requests").select("id", { count: "exact", head: true });
-  if (role === "initiator") {
+  if (role === "viewer") {
+    // Viewers have no action queue — show open submitted volume as context only.
+    pendingQuery = pendingQuery.eq("status", "submitted");
+  } else if (role === "initiator") {
     pendingQuery = pendingQuery.eq("initiator_id", userId).in("status", ["drafted", "submitted"]);
   } else if (role === "approver_fred") {
     pendingQuery = pendingQuery.eq("status", "submitted").eq("fred_status", "pending");

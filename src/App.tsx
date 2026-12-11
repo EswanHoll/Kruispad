@@ -7,6 +7,7 @@ import { APP_BASENAME } from "@/lib/paths";
 import { AuthCallbackPage } from "@/pages/AuthCallbackPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { ActionPage } from "@/pages/ActionPage";
+import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { MyRequestsPage } from "@/pages/MyRequestsPage";
 import {
@@ -15,6 +16,7 @@ import {
   PaymentQueuePage,
   PrintQueuePage,
 } from "@/pages/QueuePages";
+import { RegisterPage } from "@/pages/RegisterPage";
 import { RequestDetailPage } from "@/pages/RequestDetailPage";
 import { RequestFormPage } from "@/pages/RequestFormPage";
 import { SetPasswordPage } from "@/pages/SetPasswordPage";
@@ -27,6 +29,8 @@ export default function App() {
         <Toaster richColors position="top-right" />
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/register" element={<RegisterPage />} />
           <Route path="/auth/callback" element={<AuthCallbackPage />} />
           <Route path="/set-password" element={<SetPasswordPage />} />
           <Route path="/action/:token" element={<ActionPage />} />
@@ -90,7 +94,7 @@ export default function App() {
             <Route
               path="/all-requests"
               element={
-                <RequireAuth roles={["admin"]}>
+                <RequireAuth roles={["admin", "viewer"]}>
                   <AllRequestsPage />
                 </RequireAuth>
               }

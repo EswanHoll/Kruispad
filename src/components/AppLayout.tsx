@@ -10,7 +10,7 @@ const NAV: { to: string; label: string; roles: AppRole[] | "all" }[] = [
   { to: "/queues/approval", label: "Approval Queue", roles: ["approver_fred", "approver_anton", "admin"] },
   { to: "/queues/payment", label: "Payment Queue", roles: ["finance", "admin"] },
   { to: "/queues/print", label: "Print Queue", roles: ["admin"] },
-  { to: "/all-requests", label: "All Requests", roles: ["admin"] },
+  { to: "/all-requests", label: "All Requests", roles: ["admin", "viewer"] },
   { to: "/admin/users", label: "Users", roles: ["admin"] },
 ];
 

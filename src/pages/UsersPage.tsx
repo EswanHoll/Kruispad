@@ -1,22 +1,46 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { inviteUser, listProfiles, setUserRole } from "@/lib/api";
-import { ROLE_LABELS, type AppRole, type Profile } from "@/lib/types";
+import {
+  decideRegistration,
+  inviteUser,
+  listPendingRegistrations,
+  listProfiles,
+  setUserRole,
+} from "@/lib/api";
+import { formatSast } from "@/lib/format";
+import { ROLE_LABELS, type AppRole, type Profile, type RegistrationRequest } from "@/lib/types";
 
 const ROLES = Object.keys(ROLE_LABELS) as AppRole[];
 
 export function UsersPage() {
   const [rows, setRows] = useState<Profile[]>([]);
+  const [pending, setPending] = useState<RegistrationRequest[]>([]);
+  const [approveRoles, setApproveRoles] = useState<Record<string, AppRole>>({});
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [role, setRole] = useState<AppRole>("initiator");
   const [busy, setBusy] = useState(false);
+  const [decisionBusy, setDecisionBusy] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    const [profiles, registrations] = await Promise.all([
+      listProfiles(),
+      listPendingRegistrations(),
+    ]);
+    setRows(profiles);
+    setPending(registrations);
+    setApproveRoles((prev) => {
+      const next: Record<string, AppRole> = {};
+      for (const row of registrations) {
+        next[row.id] = prev[row.id] ?? "viewer";
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    void listProfiles()
-      .then(setRows)
-      .catch((e: unknown) => toast.error(e instanceof Error ? e.message : "Failed"));
-  }, []);
+    void reload().catch((e: unknown) => toast.error(e instanceof Error ? e.message : "Failed"));
+  }, [reload]);
 
   async function onRoleChange(userId: string, next: AppRole) {
     try {
@@ -41,8 +65,7 @@ export function UsersPage() {
       setEmail("");
       setFullName("");
       setRole("initiator");
-      const next = await listProfiles();
-      setRows(next);
+      await reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Invite failed");
     } finally {
@@ -50,14 +73,107 @@ export function UsersPage() {
     }
   }
 
+  async function onDecide(id: string, action: "approve" | "decline") {
+    setDecisionBusy(id);
+    try {
+      const chosenRole = approveRoles[id] ?? "viewer";
+      const result = await decideRegistration(id, action, chosenRole);
+      if (result.action === "approve") {
+        toast.success(
+          result.mode === "recovery"
+            ? `Approved ${result.email} — password-reset link sent`
+            : `Approved ${result.email} as ${ROLE_LABELS[result.role]} — set-password email sent`,
+        );
+      } else {
+        toast.success(`Declined ${result.email}`);
+      }
+      await reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Decision failed");
+    } finally {
+      setDecisionBusy(null);
+    }
+  }
+
   return (
     <div className="rise">
       <h1 style={{ marginTop: 0 }}>Users</h1>
       <p>
-        Profiles are <strong>invite-only</strong>. Saving an invite records{" "}
-        <code>kruispad.invites</code> and emails the person a link to set their password (Supabase
-        Auth). Open sign-up stays off. Do not seed real emails in git.
+        Two onboarding paths: <strong>invite now</strong> (set-password email immediately), or
+        approve a <strong>self-registration</strong> request (default role: View-only). Open
+        sign-up stays off until an admin approves. Do not seed real emails in git.
       </p>
+
+      <section className="panel" style={{ marginBottom: 16 }}>
+        <h2 style={{ marginTop: 0, fontSize: "1.05rem" }}>Pending registrations</h2>
+        {pending.length === 0 ? (
+          <p style={{ marginBottom: 0, color: "var(--kp-ink)" }}>No pending access requests.</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Note / Ministry</th>
+                  <th>Submitted</th>
+                  <th>Role</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pending.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.full_name}</td>
+                    <td>{row.email}</td>
+                    <td style={{ maxWidth: 220, whiteSpace: "pre-wrap" }}>{row.note || "—"}</td>
+                    <td>{formatSast(row.created_at)}</td>
+                    <td>
+                      <select
+                        aria-label={`Role for ${row.email}`}
+                        value={approveRoles[row.id] ?? "viewer"}
+                        disabled={decisionBusy === row.id}
+                        onChange={(e) =>
+                          setApproveRoles((prev) => ({
+                            ...prev,
+                            [row.id]: e.target.value as AppRole,
+                          }))
+                        }
+                      >
+                        {ROLES.map((r) => (
+                          <option key={r} value={r}>
+                            {ROLE_LABELS[r]}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={decisionBusy === row.id}
+                          onClick={() => void onDecide(row.id, "approve")}
+                        >
+                          {decisionBusy === row.id ? "…" : "Approve"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={decisionBusy === row.id}
+                          onClick={() => void onDecide(row.id, "decline")}
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <form className="panel" onSubmit={onInvite} style={{ marginBottom: 16 }}>
         <h2 style={{ marginTop: 0, fontSize: "1.05rem" }}>Invite</h2>
