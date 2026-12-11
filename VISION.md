@@ -11,13 +11,13 @@ A small, purpose-built Payment Request Approval Workflow:
 3. Finance executes the payment.
 4. Admin prints or files the document.
 
-Approvers, Finance and Admin act through **email action links** (signed, single-use tokens) with no login. Initiators sign in with an **invite-only magic link**. Every step is written to an **audit trail**.
+Approvers, Finance and Admin act through **email action links** (signed, single-use tokens) with no login required for those actions. Staff sign in with **email + password**, **magic link**, or **Google sign-in** (domain-restricted); `/forgot-password` recovers access. Admins invite users (auto-provision + set-password email) or approve **self-registration** requests (default role `viewer`). Every step is written to an **audit trail**.
 
 ## Principles
 - **Minimal cost.** An NPO should not pay per-seat workflow fees. The app runs on a dedicated Vercel project (`kruispad`) and dedicated Supabase Micro (`Kruispad-DB`, schema `kruispad`), and sends email through the existing SendGrid account. No new Bitwarden project ([ADR-0005](docs/architecture/adr/0005-dedicated-projects.md)).
 - **Simple for four people.** The workflow has four users today: Fred, Anton, Frikkie and Elsje, plus an admin. Clarity beats configurability.
 - **Audit first.** Who requested, who approved, who paid and who filed it, with timestamps, is always recoverable.
-- **Invite-only and least privilege.** No self-signup. Privileged database functions are service-role only. No secrets or real users in git; secrets live in Bitwarden Secrets Manager (GekkoStack).
+- **Least privilege.** Privileged database functions are service-role only. Self-registration creates a pending request only; admin approval assigns a role (default `viewer`). No secrets or real users in git; secrets live in Bitwarden Secrets Manager (GekkoStack).
 - **Standalone host.** Production at `https://app.kruispadhazeldean.co.za`. GekkoFlow hub link deferred.
 
 ## History migration

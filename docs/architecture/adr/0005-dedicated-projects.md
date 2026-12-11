@@ -14,7 +14,7 @@ Owner decisions from Grill session (2026-12-11):
 - Production domain `https://app.kruispadhazeldean.co.za`.
 - Style to match the existing Kruispad Hazeldean website.
 - Migrate data then clean the old schema out of GekkoFlow-DB.
-- Auth remains magic-link + email action tokens, plus Google OAuth restricted to `@kruispadhazeldean.co.za` and `@gekkotech.co.za`.
+- Auth: email + password, magic link, Google OAuth (restricted to `@kruispadhazeldean.co.za` and `@gekkotech.co.za`), forgot-password, admin invite, and self-registration with admin approval (`viewer` default), plus email action tokens for approvers/finance/admin.
 - Standalone for now; GekkoFlow hub link deferred.
 - Keep the `kruispad` schema in the new project.
 
@@ -24,8 +24,9 @@ Owner decisions from Grill session (2026-12-11):
 2. **Data plane:** New dedicated Supabase project (Micro) inside the GekkoTech Pro org. Schema remains `kruispad`. Migrate existing data from the shared project; after verification drop the old `kruispad` schema and related Storage from GekkoFlow-DB.
 3. **Secrets:** New `SUPABASE_*__KRUISPAD` rows in the existing GekkoStack BWS project (URL, anon, service role, project ref, DB password). Dual-read old `__SHARED` names during cutover. Reuse `SENDGRID_API_KEY__GEKKOTECH`; prefer a verified from-address on the church domain.
 4. **Auth:**
-   - Initiators (always admin): magic link (`shouldCreateUser: false`) or Google OAuth (domain-restricted to `@kruispadhazeldean.co.za` + `@gekkotech.co.za`).
-   - Approvers / finance / admin: continue single-use email action tokens.
+   - Sign-in: email + password, magic link (`shouldCreateUser: false`), and Google OAuth (domain-restricted to `@kruispadhazeldean.co.za` + `@gekkotech.co.za`); `/forgot-password` for recovery.
+   - Provisioning: admin auto-invite (`POST /api/admin/invite` → Auth user + set-password email) and self-registration with admin approval (default role `viewer`).
+   - Approvers / finance / admin: continue single-use email action tokens for workflow actions.
 5. **Branding:** Match visual identity (colors, logo, typography) of https://kruispadhazeldean.co.za.
 6. **Hub:** No GekkoFlow link in this release. Future integration is optional and non-blocking.
 7. **ADR:** This record supersedes the mount / shared-project decisions. Workflow behaviour, state machine, and file-storage rules remain unchanged.
