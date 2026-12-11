@@ -15,7 +15,7 @@ Digitises expense submission, **parallel dual approval** (Fred Louw + Anton Prin
 
 React + Vite + TypeScript + Tailwind on the **dedicated Vercel project `kruispad`** (SPA at `/`, APIs at `/api/*`). Data: **dedicated Supabase project `Kruispad-DB`**, schema **`kruispad`** ([ADR-0005](docs/architecture/adr/0005-dedicated-projects.md)). Spec §2.1 Manus/MySQL stack and the former GekkoFlow mount ([ADR-0001](docs/architecture/adr/0001-stack-and-host.md) / [ADR-0003](docs/architecture/adr/0003-email-action-links-and-shared-schema.md) hosting sections) are superseded.
 
-Approvers/Finance/Admin act via **email action links** (single-use tokens → `/action/:token`). Initiators use **invite-only magic-link** sign-in (`shouldCreateUser: false`), plus Google OAuth restricted to `@kruispadhazeldean.co.za` and `@gekkotech.co.za`. Email via **existing SendGrid** (`SENDGRID_API_KEY__GEKKOTECH` / `SENDGRID_FROM__KRUISPAD`, dual-read host unsuffixed).
+Approvers/Finance/Admin act via **email action links** (single-use tokens → `/action/:token`). Initiators use **invite-only** sign-in: email+password, magic link (`shouldCreateUser: false`), or Google OAuth (domains `@kruispadhazeldean.co.za` + `@gekkotech.co.za`). Admin **Send invite** calls `POST /api/admin/invite` (Auth user + set-password email). Email via **existing SendGrid** (`SENDGRID_API_KEY__GEKKOTECH` / `SENDGRID_FROM__KRUISPAD`, dual-read host unsuffixed).
 
 ## Local setup
 
@@ -55,8 +55,8 @@ Standalone Vercel project + domain: [ARCHITECTURE.md](docs/architecture/ARCHITEC
 
 ## Owner steps (not done by agents)
 
-1. On **Kruispad-DB** (`suifeqwrwfezkavydsez`): expose PostgREST schema `kruispad`, apply `supabase/migrations`, enable Auth magic links (+ Google OAuth domain allowlist), Site URL / redirects for `https://app.kruispadhazeldean.co.za`.
+1. On **Kruispad-DB** (`suifeqwrwfezkavydsez`): expose PostgREST schema `kruispad`, apply `supabase/migrations`, enable Auth magic links + email/password + Google OAuth (domain allowlist), Site URL / redirects for `https://app.kruispadhazeldean.co.za` (wildcard `/**` covers `/auth/callback` and `/set-password`).
 2. Add BWS rows `SUPABASE_URL__KRUISPAD`, `SUPABASE_ANON_KEY__KRUISPAD`, `SUPABASE_SERVICE_ROLE_KEY__KRUISPAD`, `SUPABASE_PROJECT_REF__KRUISPAD`, `SUPABASE_DB_PASSWORD__KRUISPAD`; keep dual-read of `__SHARED` until cutover complete. Sync into the **kruispad** Vercel project with `APP_BASE_URL__KRUISPAD`, `KRUISPAD_NOTIFY_SECRET__KRUISPAD`, SendGrid, and `VITE_SUPABASE_*`.
 3. DNS CNAME for `app.kruispadhazeldean.co.za` → Vercel (operator).
 4. Migrate data + Storage from GekkoFlow-DB schema `kruispad`; verify; only then drop the old schema.
-5. Admin records invites in `/admin/users`; operator provisions Auth users; users magic-link in (do not seed real emails in git).
+5. Admin sends invites from `/admin/users` (creates Auth user + email); users set password at `/set-password` (do not seed real emails in git).

@@ -35,17 +35,54 @@ export async function setUserRole(userId: string, role: Profile["role"]): Promis
   return data as Profile;
 }
 
+export type InviteUserResult = {
+  ok: true;
+  email: string;
+  role: Profile["role"];
+  mode: "invite" | "recovery";
+  emailSent: boolean;
+};
+
+/** Admin invite: records `kruispad.invites` and provisions Auth user (email to set password). */
 export async function inviteUser(
   email: string,
   fullName: string,
   role: Profile["role"],
-): Promise<void> {
-  const { error } = await supabase.rpc("admin_invite_user", {
-    p_email: email,
-    p_full_name: fullName,
-    p_role: role,
+): Promise<InviteUserResult> {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  const token = sessionData.session?.access_token;
+  if (!token) throw new Error("Not signed in");
+
+  const res = await fetch(API.invite, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ email, fullName, role }),
   });
-  if (error) throw error;
+
+  const body = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    ok?: boolean;
+    email?: string;
+    role?: Profile["role"];
+    mode?: "invite" | "recovery";
+    emailSent?: boolean;
+  };
+
+  if (!res.ok) {
+    throw new Error(body.error ?? `Invite failed (${res.status})`);
+  }
+
+  return {
+    ok: true,
+    email: body.email ?? email,
+    role: body.role ?? role,
+    mode: body.mode ?? "invite",
+    emailSent: body.emailSent ?? true,
+  };
 }
 
 export async function createRequest(input: PaymentRequestInput): Promise<PaymentRequest> {

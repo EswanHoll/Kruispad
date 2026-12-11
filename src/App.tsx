@@ -4,6 +4,7 @@ import { AuthProvider } from "@/auth/AuthContext";
 import { AppLayout } from "@/components/AppLayout";
 import { RequireAuth } from "@/components/RequireAuth";
 import { APP_BASENAME } from "@/lib/paths";
+import { AuthCallbackPage } from "@/pages/AuthCallbackPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { ActionPage } from "@/pages/ActionPage";
 import { LoginPage } from "@/pages/LoginPage";
@@ -16,6 +17,7 @@ import {
 } from "@/pages/QueuePages";
 import { RequestDetailPage } from "@/pages/RequestDetailPage";
 import { RequestFormPage } from "@/pages/RequestFormPage";
+import { SetPasswordPage } from "@/pages/SetPasswordPage";
 import { UsersPage } from "@/pages/UsersPage";
 
 export default function App() {
@@ -25,6 +27,8 @@ export default function App() {
         <Toaster richColors position="top-right" />
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/auth/callback" element={<AuthCallbackPage />} />
+          <Route path="/set-password" element={<SetPasswordPage />} />
           <Route path="/action/:token" element={<ActionPage />} />
           <Route
             element={

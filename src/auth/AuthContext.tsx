@@ -53,9 +53,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     })();
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
       setSession(next);
-      void loadProfile(next?.user ?? null);
+      // Skip profile reload flicker on silent token refresh.
+      if (event === "TOKEN_REFRESHED") return;
+      setLoading(true);
+      void loadProfile(next?.user ?? null).finally(() => {
+        if (mounted) setLoading(false);
+      });
     });
 
     return () => {
