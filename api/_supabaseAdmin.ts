@@ -7,8 +7,14 @@ export { env } from "./_env";
 export type AdminClient = ReturnType<typeof createAdminClient>;
 
 export function createAdminClient() {
-  const supabaseUrl = env("SUPABASE_URL__SHARED", "SUPABASE_URL", "VITE_SUPABASE_URL");
+  const supabaseUrl = env(
+    "SUPABASE_URL__KRUISPAD",
+    "SUPABASE_URL__SHARED",
+    "SUPABASE_URL",
+    "VITE_SUPABASE_URL",
+  );
   const serviceKey = env(
+    "SUPABASE_SERVICE_ROLE_KEY__KRUISPAD",
     "SUPABASE_SERVICE_ROLE_KEY__SHARED",
     "SUPABASE_SERVICE_ROLE_KEY",
   );
@@ -22,10 +28,10 @@ export function createAdminClient() {
 }
 
 export function appBaseUrl(): string {
-  return appBaseUrlEnv() ?? "http://localhost:5173/kruispad";
+  return appBaseUrlEnv() ?? "http://localhost:5173";
 }
 
-/** Host origin for /api/kruispad/* (APP_BASE_URL includes the /kruispad mount path). */
+/** Host origin for /api/* . */
 export function apiOrigin(): string {
   try {
     return new URL(appBaseUrl()).origin;
@@ -41,7 +47,7 @@ function headerValue(req: VercelRequest, name: string): string | undefined {
 }
 
 /**
- * Authorize POST /api/kruispad/notify:
+ * Authorize POST /api/notify:
  * 1) shared secret `KRUISPAD_NOTIFY_SECRET__KRUISPAD` (legacy `__PROJ_KRUISPAD`) via header, or
  * 2) valid Supabase user JWT (Bearer).
  */
