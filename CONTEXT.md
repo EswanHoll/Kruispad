@@ -41,8 +41,16 @@ The attachment Finance adds to show a Paid request was settled.
 _Avoid_: Receipt, bank reference
 
 **Invite**:
-An Admin's record that lets one email address get a profile with one Role. There is no self-signup.
+An Admin's record that lets one email address get a profile with one Role.
 _Avoid_: Registration, onboarding
+
+**Registration Request**:
+A person's own request for access, which an Admin approves or declines and assigns a Role. Added in PR 15; whether it stays is open (CT-8).
+_Avoid_: Signup
+
+**Viewer**:
+A read-only Role added in PR 15. Its scope is open (CT-8).
+_Avoid_: Guest, Observer
 
 **Audit Trail**:
 The permanent record of every step on a Payment Request: who, what, when, channel and reason.

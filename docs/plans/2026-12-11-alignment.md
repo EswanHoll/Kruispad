@@ -1,6 +1,6 @@
 # Plan — Align Kruispad to the agreed domain model
 
-**Date:** 2026-12-11 · **Linear:** [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1)
+**Date:** 2026-12-11 · **Linear:** [CT-6](https://linear.app/gekkotech/issue/CT-6/kruispad-align-to-agreed-domain-model-roles-states-pop) (parent). Children: [CT-7](https://linear.app/gekkotech/issue/CT-7/kruispad-gap-list-of-code-and-docs-vs-agreed-model-incl-prs-13-to-15) gap list, [CT-8](https://linear.app/gekkotech/issue/CT-8/kruispad-decide-viewer-role-and-self-registration-needs-eswan) viewer and self-registration decision, [CT-9](https://linear.app/gekkotech/issue/CT-9/kruispad-rename-roles-and-enforce-role-rules) roles, [CT-10](https://linear.app/gekkotech/issue/CT-10/kruispad-filed-and-cancelled-states) states, [CT-11](https://linear.app/gekkotech/issue/CT-11/kruispad-pay-page-with-required-pop-upload-and-upload-limits) Pay page, [CT-12](https://linear.app/gekkotech/issue/CT-12/kruispad-reminders-after-3-and-7-days-and-stuck-list) reminders, [CT-13](https://linear.app/gekkotech/issue/CT-13/kruispad-rethink-gap-save-filed-documents-since-27-oct) Rethink gap, [CT-14](https://linear.app/gekkotech/issue/CT-14/kruispad-end-to-end-test-and-uat-with-sample-data-before-dropping-old) E2E and UAT. GST-459 is now [GT-279](https://linear.app/gekkotech/issue/GT-279/kruispad-payment-request-workflow-app-v1) (Done).
 **Source:** grill session with Eswan Holl. Glossary: [`CONTEXT.md`](../../CONTEXT.md). ADRs: [0007](../architecture/adr/0007-action-link-identity.md), [0008](../architecture/adr/0008-paid-records-the-step.md).
 
 ## Decisions
@@ -20,19 +20,19 @@
 
 ## Recent auth changes to review
 
-PRs [#13](https://github.com/EswanHoll/Kruispad/pull/13) and [#14](https://github.com/EswanHoll/Kruispad/pull/14) added on-the-fly onboarding, registration and authentication: an invite table, email and password, magic link, Google OAuth, `/set-password`, `/auth/callback`, and `POST /api/admin/invite`. They must be reviewed against the decisions above. Known drift: `AGENTS.md` and ADR-0005 still describe magic link for initiators only; `APP_ROLES` in `api/admin/inviteLogic.ts` and the `app_role` enum still use the old role names.
+PRs [#13](https://github.com/EswanHoll/Kruispad/pull/13), [#14](https://github.com/EswanHoll/Kruispad/pull/14) and [#15](https://github.com/EswanHoll/Kruispad/pull/15) added on-the-fly onboarding, registration and authentication: an invite table, email and password, magic link, Google OAuth, `/set-password`, `/auth/callback`, and `POST /api/admin/invite`. They must be reviewed against the decisions above. PR 15 also added self-registration with admin approval and a `viewer` role that can read every request, attachment and audit event. That conflicts with the invite-only assumption and is an open decision ([CT-8](https://linear.app/gekkotech/issue/CT-8/kruispad-decide-viewer-role-and-self-registration-needs-eswan)). Known drift: `AGENTS.md` and ADR-0005 still describe magic link for initiators only; `APP_ROLES` in `api/admin/inviteLogic.ts` and the `app_role` enum still use the old role names.
 
 ## Prompt for the Grokbot dev bot
 
 ```text
 To: Kruispad Bot Grokbot (ac6c698e-08f0-48b5-8d7b-8552545ee897)
 From: Claude (project thread, grill session) Claude Code
-Linear: GST-459 https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1
+Linear: CT-6 https://linear.app/gekkotech/issue/CT-6/kruispad-align-to-agreed-domain-model-roles-states-pop (gap list is CT-7: https://linear.app/gekkotech/issue/CT-7/kruispad-gap-list-of-code-and-docs-vs-agreed-model-incl-prs-13-to-15)
 Job: Align EswanHoll/Kruispad to the agreed domain model in docs/plans/2026-12-11-alignment.md, CONTEXT.md and ADR-0007/0008, then audit PRs #13 and #14 against it.
 Done when: (1) a gap list of code, SQL, tests, UI and docs against the 12 decisions is posted on GST-459; (2) after Eswan approves the list, one PR per concern is open on Kruispad with lint, typecheck and tests passing; (3) the old kruispad schema is NOT dropped.
 Read first: https://github.com/EswanHoll/GekkoStack/blob/main/AGENTS.md then https://github.com/EswanHoll/Kruispad/blob/main/AGENTS.md, CONTEXT.md and docs/plans/2026-12-11-alignment.md.
 Scope: start with the gap list only. Do not change code before Eswan approves it. Use the CONTEXT.md terms exactly. Challenge any decision you think is wrong, in the list.
-Include in the gap list: role renames (enum, RPCs, UI, invite logic, docs); admin override removal; self-approval and role exclusivity rules; Cancelled and Filed states; POP-required Pay page with upload; reminders; upload limits; audit of the auth changes in #13 and #14 (invite flow, OAuth domains, whether uninvited Google sign-ins can reach data, whether GekkoTech staff should remain an allowed domain); AGENTS.md and ADR-0005 auth text; migration plan for existing rows.
+Include in the gap list: role renames (enum, RPCs, UI, invite logic, docs); admin override removal; self-approval and role exclusivity rules; Cancelled and Filed states; POP-required Pay page with upload; reminders; upload limits; audit of the auth changes in #13, #14 and #15 (including viewer read access to attachments and audit events, and self-registration; decision CT-8 is Eswan's, recommend a position) (invite flow, OAuth domains, whether uninvited Google sign-ins can reach data, whether GekkoTech staff should remain an allowed domain); AGENTS.md and ADR-0005 auth text; migration plan for existing rows.
 Close the loop (both required):
 1. Report back starting with the three-line header from docs/agents/REPORTING_HEADER.md + LINEAR: <url>.
 2. Update the Linear ticket: status + comment with findings, evidence links, SAST time.
