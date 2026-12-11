@@ -24,10 +24,15 @@ const outDir = path.join(root, ".tmp", "api-esm-smoke");
 const GRAPH_FILES = [
   "api/action.ts",
   "api/notify.ts",
+  "api/register.ts",
+  "api/registerLogic.ts",
   "api/admin/invite.ts",
   "api/admin/inviteLogic.ts",
+  "api/admin/registrations.ts",
+  "api/admin/registrationLogic.ts",
   "api/_adminAuth.ts",
   "api/_env.ts",
+  "api/_sendgrid.ts",
   "api/_supabaseAdmin.ts",
   "src/lib/emailActions.ts",
   "src/lib/types.ts",
@@ -66,6 +71,26 @@ const HANDLER_SMOKES = [
   },
   {
     entry: "api/admin/invite.js",
+    cases: [
+      { method: "GET", expectStatuses: [405] },
+      { method: "POST", body: {}, expectStatuses: [401] },
+    ],
+  },
+  {
+    entry: "api/register.js",
+    cases: [
+      { method: "GET", expectStatuses: [405] },
+      // Scrubbed Supabase env → createAdminClient fails after body validation.
+      { method: "POST", body: {}, expectStatuses: [400] },
+      {
+        method: "POST",
+        body: { email: "person@example.com", fullName: "Person" },
+        expectStatuses: [503],
+      },
+    ],
+  },
+  {
+    entry: "api/admin/registrations.js",
     cases: [
       { method: "GET", expectStatuses: [405] },
       { method: "POST", body: {}, expectStatuses: [401] },

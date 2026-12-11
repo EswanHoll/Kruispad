@@ -13,6 +13,8 @@ export const API = {
   notify: "/api/notify",
   action: "/api/action",
   invite: "/api/admin/invite",
+  register: "/api/register",
+  registrations: "/api/admin/registrations",
 } as const;
 
 /** Resolve API origin from APP_BASE_URL. */

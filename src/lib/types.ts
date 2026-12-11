@@ -1,9 +1,25 @@
 export type AppRole =
+  | "viewer"
   | "initiator"
   | "approver_fred"
   | "approver_anton"
   | "finance"
   | "admin";
+
+export type RegistrationStatus = "pending" | "approved" | "declined";
+
+export interface RegistrationRequest {
+  id: string;
+  email: string;
+  full_name: string;
+  note: string;
+  status: RegistrationStatus;
+  requested_role: AppRole;
+  assigned_role: AppRole | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
 
 export type RequestStatus =
   | "drafted"
@@ -97,7 +113,8 @@ export const STATUS_LABELS: Record<RequestStatus, string> = {
 };
 
 export const ROLE_LABELS: Record<AppRole, string> = {
-  initiator: "Initiator",
+  viewer: "View-only",
+  initiator: "Initiator (Requester)",
   approver_fred: "Fred Louw (Approver)",
   approver_anton: "Anton Prinsloo (Approver)",
   finance: "Finance",

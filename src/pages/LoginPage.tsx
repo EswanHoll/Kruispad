@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/auth/useAuth";
 import { APP_BASENAME } from "@/lib/paths";
@@ -82,27 +82,6 @@ export function LoginPage() {
     }
   }
 
-  async function onForgotPassword() {
-    const trimmed = email.trim();
-    if (!trimmed) {
-      toast.error("Enter your email first.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(trimmed, {
-        redirectTo: `${window.location.origin}/set-password`,
-      });
-      if (error) throw error;
-      toast.success("Password reset email sent — check your inbox");
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Could not send reset email";
-      toast.error(inviteOnlyMessage(message));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="login-hero">
       <div className="login-card rise">
@@ -114,8 +93,8 @@ export function LoginPage() {
           Payment Request Approval Workflow
         </p>
         <p style={{ color: "var(--kp-ink)" }}>
-          Invite-only sign-in. Approvers and Finance usually act from email action buttons without
-          signing in.
+          Sign-in for invited or approved accounts. Approvers and Finance usually act from email
+          action buttons without signing in.
         </p>
 
         {authError && (
@@ -204,14 +183,13 @@ export function LoginPage() {
 
             {mode === "password" && (
               <p style={{ marginBottom: 0, marginTop: "0.85rem", textAlign: "center" }}>
-                <button
-                  type="button"
+                <Link
                   className="login-text-link"
-                  disabled={busy || !configured}
-                  onClick={() => void onForgotPassword()}
+                  to="/forgot-password"
+                  state={{ email: email.trim() }}
                 >
                   Forgot password?
-                </button>
+                </Link>
               </p>
             )}
 
@@ -228,6 +206,13 @@ export function LoginPage() {
             >
               Continue with Google
             </button>
+
+            <p style={{ marginBottom: 0, marginTop: "1rem", textAlign: "center" }}>
+              Need an account?{" "}
+              <Link className="login-text-link" to="/register">
+                Request access
+              </Link>
+            </p>
           </>
         )}
       </div>
