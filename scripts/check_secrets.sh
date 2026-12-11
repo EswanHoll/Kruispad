@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Presence check for secret *names* only — never prints values.
 # ADR-0006 dual-read: reports SET / SET (legacy) / MISSING.
-# ADR-0005: prefer SUPABASE_*__KRUISPAD; __SHARED remains legacy during cutover.
+# ADR-0005: prefer SUPABASE_*__KRUISPAD; dual-read __SHARED (then unsuffixed / VITE_*)
+# to match api/_supabaseAdmin.ts and api/_env.ts.
 set -euo pipefail
 
 # Each row: canonical|legacy_alias|...
-# Host unsuffixed names are accepted as legacy during migration.
+# Host unsuffixed / VITE names are accepted as legacy during migration.
 REQUIRED_GROUPS=(
-  "SUPABASE_URL__KRUISPAD|SUPABASE_URL__SHARED|SUPABASE_URL"
-  "SUPABASE_ANON_KEY__KRUISPAD|SUPABASE_ANON_KEY__SHARED|SUPABASE_ANON_KEY"
+  "SUPABASE_URL__KRUISPAD|SUPABASE_URL__SHARED|SUPABASE_URL|VITE_SUPABASE_URL"
+  "SUPABASE_ANON_KEY__KRUISPAD|SUPABASE_ANON_KEY__SHARED|SUPABASE_ANON_KEY|VITE_SUPABASE_ANON_KEY"
   "SUPABASE_SERVICE_ROLE_KEY__KRUISPAD|SUPABASE_SERVICE_ROLE_KEY__SHARED|SUPABASE_SERVICE_ROLE_KEY"
   "SENDGRID_API_KEY__GEKKOTECH|SENDGRID_API_KEY__ORG_GEKKOTECH|SENDGRID_API_KEY__ORG|SENDGRID_API_KEY"
   "SENDGRID_FROM__KRUISPAD|SENDGRID_FROM__PROJ_KRUISPAD|SENDGRID_FROM_EMAIL|SENDGRID_FROM"

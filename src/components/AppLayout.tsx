@@ -33,9 +33,18 @@ export function AppLayout() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div>
-          <div className="brand">Kruispad</div>
-          <div className="brand-sub">Payment Requests</div>
+        <div className="brand-block">
+          <img
+            className="brand-logo"
+            src="/kruispad-logo.png"
+            alt="Kruispad Hazeldean Gemeente"
+            width={52}
+            height={52}
+          />
+          <div>
+            <div className="brand">Kruispad</div>
+            <div className="brand-sub">Payment Requests</div>
+          </div>
         </div>
         <nav style={{ display: "flex", flexDirection: "column", gap: "0.35rem", flex: 1 }}>
           {links.map((item) => (
@@ -49,7 +58,7 @@ export function AppLayout() {
             </NavLink>
           ))}
         </nav>
-        <div style={{ fontSize: "0.9rem", color: "#d7f5f0" }}>
+        <div style={{ fontSize: "0.9rem", color: "color-mix(in srgb, var(--kp-secondary) 70%, #ffffff)" }}>
           <div style={{ fontWeight: 700, color: "#ffffff" }}>{profile?.full_name || user?.email}</div>
           <div>{profile ? ROLE_LABELS[profile.role] : "…"}</div>
           {fromGekkoflow && (

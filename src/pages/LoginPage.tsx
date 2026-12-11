@@ -47,11 +47,14 @@ export function LoginPage() {
   return (
     <div className="login-hero">
       <form className="login-card rise" onSubmit={onSubmit}>
-        <h1>Kruispad</h1>
-        <p style={{ marginTop: 0, color: "var(--kp-teal)", fontWeight: 600 }}>
+        <div className="login-brand">
+          <img src="/kruispad-logo.png" alt="Kruispad Hazeldean Gemeente" width={64} height={64} />
+          <h1>Kruispad</h1>
+        </div>
+        <p style={{ marginTop: 0, color: "var(--kp-navy)", fontWeight: 600 }}>
           Payment Request Approval Workflow
         </p>
-        <p style={{ color: "var(--kp-teal)" }}>
+        <p style={{ color: "var(--kp-ink)" }}>
           Initiators sign in with a <strong>magic link</strong> — invite-only, no password.
           Approvers and Finance usually act from email action buttons without signing in.
         </p>

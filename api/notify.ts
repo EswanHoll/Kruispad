@@ -91,16 +91,16 @@ function htmlEmail(opts: {
 }): string {
   const buttonHtml = opts.buttons
     .map((b) => {
-      const bg = b.primary === false ? "#9b1c1c" : "#0b3d3a";
+      const bg = b.primary === false ? "#9b1c1c" : "#1d3557";
       return `<a href="${b.url}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 18px;background:${bg};color:#ffffff;text-decoration:none;border-radius:6px;font-weight:700;">${b.label}</a>`;
     })
     .join("");
-  return `<!doctype html><html><body style="font-family:Figtree,Arial,sans-serif;color:#102a27;line-height:1.5;">
-  <h1 style="font-family:Georgia,serif;color:#0b3d3a;">${opts.title}</h1>
+  return `<!doctype html><html><body style="font-family:Montserrat,Arial,sans-serif;color:#212121;line-height:1.5;">
+  <h1 style="font-family:Baskervville,Georgia,serif;color:#1d3557;">${opts.title}</h1>
   <p>${opts.intro}</p>
-  <pre style="white-space:pre-wrap;background:#f7f3ec;padding:12px;border-radius:8px;">${opts.summaryText.replace(/</g, "&lt;")}</pre>
+  <pre style="white-space:pre-wrap;background:#fafaf7;padding:12px;border-radius:8px;border:1px solid #e5d3b3;">${opts.summaryText.replace(/</g, "&lt;")}</pre>
   <p>${buttonHtml}</p>
-  <p style="font-size:12px;color:#14605b;">Buttons open a secure one-time page. No password required. Links expire and can be used once.</p>
+  <p style="font-size:12px;color:#4f8fad;">Buttons open a secure one-time page. No password required. Links expire and can be used once.</p>
   </body></html>`;
 }
 
