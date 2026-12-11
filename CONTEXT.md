@@ -9,7 +9,7 @@ One proposed payment to a beneficiary, with its attachments, carried through the
 _Avoid_: Document, workflow (as a noun for one item), ticket
 
 **Requestor**:
-The person who creates and submits a Payment Request and may revise it after a decline.
+A person who creates and submits a Payment Request and may revise it after a decline. Unlike the other Roles, many people can be Requestors.
 _Avoid_: Initiator, Document Owner, submitter
 
 **Role**:
@@ -29,7 +29,7 @@ The Role that records on the workflow that a Fully Approved request has been pai
 _Avoid_: Frikkie, Payer, Treasurer
 
 **Admin**:
-The Role that files Paid requests, manages users and sees all requests. It has no approval or Finance powers.
+The Role that files Paid requests, manages users and sees all requests. It may also act as Requestor: create, amend, submit and resubmit a request. It has no approval or Finance powers.
 _Avoid_: Elsje, Superuser
 
 **Action Link**:
@@ -51,6 +51,7 @@ _Avoid_: Log, history
 **Fully Approved**: Both Approval Lanes Approved. Awaiting Finance.
 **Paid**: Finance has recorded payment and attached POP.
 **Filed**: Admin has printed or filed the document. Final.
+**Cancelled**: Withdrawn and will not be paid. Final, attachments kept.
 _Avoid_: Document Printed
 
 ## Rules
@@ -58,9 +59,19 @@ _Avoid_: Document Printed
 - Any decline, or any resubmit after a decline, resets both Approval Lanes. Earlier approvals stay in the Audit Trail.
 - Both Approvers are always required. There is no delegate, override or skip.
 - Admin never approves, declines or pays.
+- Each Role has exactly one holder, except Requestor (many) and Admin.
+- A person who holds Approver 1, Approver 2 or Finance cannot also be Requestor. Only Admin may combine Requestor and filing.
+- Proof of Payment is required before a request can be marked Paid, and Paid is one-way.
+- Finance acts through an Action Link that opens a page with a file upload for POP. Other roles act through Action Links without login.
+- Cancelled is a final state: a Requestor may cancel while Drafted or Submitted, and Admin before Paid.
+- A request waiting on a Role holder gets reminders after 3 and 7 days. After 7 days Admin sees it as stuck.
 
 ## Archive
 
 **Rethink Archive**:
-The exported record of payment requests made in Rethink Workflow before this app. It is kept as a backup and reference, and is not live data.
+The exported record of payment requests made in Rethink Workflow before this app, up to 27 Oct 2026. It is kept as a backup and reference, not live data. Whether to import it is decided later.
 _Avoid_: Legacy data, imported history
+
+**Rethink Gap**:
+The roughly 30 requests processed in Rethink after 27 Oct 2026 that have no export. Admin saves the Filed documents from that period to the shared drive.
+_Avoid_: Delta, missing records
