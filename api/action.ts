@@ -2,16 +2,17 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   actionLinkStatusCopy,
   resolveActionLinkStatus,
+  type ActionLinkStatus,
 } from "../src/lib/actionLinkStatus.js";
 import { actionRequiresReason, isEmailAction } from "../src/lib/emailActions.js";
-import { buildNotifyInit, safeAwaitNotify } from "../src/lib/notifyClient.js";
+import { safeAwaitNotify } from "../src/lib/notifyClient.js";
 import {
   countByKind,
   MAX_POP_ATTACHMENTS,
   validateUploadFile,
 } from "../src/lib/uploadLimits.js";
-import { kruispadNotifySecret } from "./_env.js";
-import { apiOrigin, createAdminClient } from "./_supabaseAdmin.js";
+import { createAdminClient } from "./_supabaseAdmin.js";
+import { runNotify } from "./notify.js";
 
 /**
  * GET  ?token=… → peek token + request summary + attachments (no login)
@@ -31,6 +32,13 @@ type ActionBody = {
   byteSize?: number;
   storagePath?: string;
 };
+
+const TERMINAL_LINK_STATUSES: ReadonlySet<ActionLinkStatus> = new Set([
+  "used",
+  "expired",
+  "revoked",
+  "cancelled",
+]);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   let supabase;
@@ -58,6 +66,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
 
+    const linkStatus = resolveActionLinkStatus({
+      usedAt: row.used_at,
+      expiresAt: row.expires_at,
+      action: row.action,
+      requestStatus: row.status,
+    });
+    const statusCopy = actionLinkStatusCopy(linkStatus);
+
+    // M1: terminal links get summary-free status only — never signed attachment URLs.
+    if (TERMINAL_LINK_STATUSES.has(linkStatus)) {
+      res.status(200).json({
+        action: row.action,
+        requiresReason: false,
+        requiresPop: false,
+        popCount: 0,
+        maxPopAttachments: MAX_POP_ATTACHMENTS,
+        expiresAt: row.expires_at,
+        usedAt: row.used_at,
+        linkStatus,
+        linkStatusTitle: statusCopy.title,
+        linkStatusBody: statusCopy.body,
+        recipientName: row.recipient_name,
+        request: {
+          id: row.request_id,
+          status: row.status,
+        },
+        attachments: [],
+      });
+      return;
+    }
+
     const { data: attachments } = await supabase
       .from("request_attachments")
       .select("id,file_name,storage_path,content_type,byte_size,attachment_kind")
@@ -82,14 +121,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         kind: (a.attachment_kind as "request" | "pop" | null) ?? "request",
       })),
     );
-
-    const linkStatus = resolveActionLinkStatus({
-      usedAt: row.used_at,
-      expiresAt: row.expires_at,
-      action: row.action,
-      requestStatus: row.status,
-    });
-    const statusCopy = actionLinkStatusCopy(linkStatus);
 
     res.status(200).json({
       action: row.action,
@@ -262,26 +293,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const result = data as { id: string; status: string };
-    const notifyAction = peekRow.action;
 
-    // HIGH-1: await notify on Vercel serverless — never fire-and-forget.
-    const notifyHeaders: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    const notifySecret = kruispadNotifySecret();
-    if (notifySecret) {
-      notifyHeaders["x-kruispad-notify-secret"] = notifySecret;
-    }
-    const notifyResult = await safeAwaitNotify((signal) =>
-      fetch(
-        `${apiOrigin()}/api/notify`,
-        buildNotifyInit(
-          { requestId: result.id, action: notifyAction },
-          notifyHeaders,
-          signal,
-        ),
-      ),
-    );
+    // In-process notify (no HTTP hop). Trusted server path — skip JWT actor window.
+    const notifyResult = await safeAwaitNotify(async () => {
+      const outcome = await runNotify({
+        supabase,
+        requestId: result.id,
+        auth: { mode: "secret" },
+      });
+      // Synthesize a Response so safeAwaitNotify can treat success/failure uniformly.
+      if (!outcome.ok) {
+        return new Response(JSON.stringify({ error: outcome.error }), {
+          status: outcome.status,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify(outcome), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
 
     res.status(200).json({
       ok: true,

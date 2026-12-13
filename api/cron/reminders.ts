@@ -22,12 +22,30 @@ import {
  * Vercel Hobby: once daily (see vercel.json). Owner step: set CRON_SECRET in Vercel.
  */
 
+async function voidOlderUnusedTokens(
+  supabase: AdminClient,
+  requestId: string,
+  recipientId: string,
+  action: EmailAction,
+): Promise<void> {
+  const { error } = await supabase
+    .from("action_tokens")
+    .update({ used_at: new Date().toISOString() })
+    .eq("request_id", requestId)
+    .eq("recipient_id", recipientId)
+    .eq("action", action)
+    .is("used_at", null);
+  if (error) throw error;
+}
+
 async function mint(
   supabase: AdminClient,
   recipientId: string,
   requestId: string,
   action: EmailAction,
 ): Promise<string> {
+  // M2: void older unused tokens for this request+recipient+action before minting.
+  await voidOlderUnusedTokens(supabase, requestId, recipientId, action);
   const { data, error } = await supabase.rpc("mint_action_token", {
     p_recipient_id: recipientId,
     p_request_id: requestId,
@@ -63,6 +81,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
+  const from = sendgridFromEnv();
+  if (!from) {
+    res.status(503).json({ error: "sender_not_configured" });
+    return;
+  }
+
   const [{ data: requests, error: reqError }, { data: sentRows, error: sentError }, { data: profiles }] =
     await Promise.all([
       supabase
@@ -70,13 +94,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .select(
           "id,status,status_entered_at,beneficiary_name,amount,approver_1_status,approver_2_status",
         )
-        .in("status", ["submitted", "fully_approved", "paid"]),
+        .in("status", ["submitted", "fully_approved"]),
       supabase.from("request_reminders").select("request_id,stage,threshold_days"),
       supabase
         .from("profiles")
         .select("id,email,full_name,role")
         .eq("is_active", true)
-        .in("role", ["approver_1", "approver_2", "finance", "admin"]),
+        .in("role", ["approver_1", "approver_2", "finance"]),
     ]);
 
   if (reqError || sentError) {
@@ -111,12 +135,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const base = appBaseUrl();
   const byId = new Map(candidates.map((c) => [c.id, c]));
-  const outbound: {
-    to: string;
-    subject: string;
-    text: string;
-    html: string;
-  }[] = [];
+
+  const sendgridKey = sendgridApiKeyEnv();
+  if (!sendgridKey) {
+    res.status(202).json({
+      ok: true,
+      planned: plans.length,
+      emailed: 0,
+      skipped: "sendgrid_not_configured",
+    });
+    return;
+  }
+
+  sgMail.setApiKey(sendgridKey);
+  let emailed = 0;
+  let recorded = 0;
 
   for (const plan of plans) {
     const candidate = byId.get(plan.requestId);
@@ -132,6 +165,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       mintCache.set(key, url);
       return url;
     }
+
+    const outbound: {
+      to: string;
+      subject: string;
+      text: string;
+      html: string;
+    }[] = [];
 
     for (const role of plan.recipientRoles) {
       const people = profilesByRole.get(role) ?? [];
@@ -161,6 +201,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
+    // M2: SendGrid first, then record_reminder_sent only after success.
+    for (const msg of outbound) {
+      try {
+        await sgMail.send({
+          to: msg.to,
+          from,
+          subject: msg.subject,
+          text: msg.text,
+          html: msg.html,
+          trackingSettings: { clickTracking: { enable: false, enableText: false } },
+        });
+        emailed += 1;
+      } catch (err: unknown) {
+        const detail = err instanceof Error ? err.message : "send_failed";
+        res.status(502).json({ error: "sendgrid_send_failed", detail });
+        return;
+      }
+    }
+
     const { error: recordError } = await supabase.rpc("record_reminder_sent", {
       p_request_id: plan.requestId,
       p_stage: plan.stage,
@@ -171,41 +230,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       res.status(500).json({ error: recordError.message });
       return;
     }
+    recorded += 1;
   }
 
-  const sendgridKey = sendgridApiKeyEnv();
-  const from = sendgridFromEnv() ?? "noreply@gekkoflow.com";
-
-  if (!sendgridKey) {
-    res.status(202).json({
-      ok: true,
-      planned: plans.length,
-      emailed: 0,
-      prepared: outbound.length,
-      skipped: "sendgrid_not_configured",
-    });
-    return;
-  }
-
-  sgMail.setApiKey(sendgridKey);
-  let emailed = 0;
-  for (const msg of outbound) {
-    try {
-      await sgMail.send({
-        to: msg.to,
-        from,
-        subject: msg.subject,
-        text: msg.text,
-        html: msg.html,
-        trackingSettings: { clickTracking: { enable: false, enableText: false } },
-      });
-      emailed += 1;
-    } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : "send_failed";
-      res.status(502).json({ error: "sendgrid_send_failed", detail });
-      return;
-    }
-  }
-
-  res.status(200).json({ ok: true, planned: plans.length, emailed });
+  res.status(200).json({ ok: true, planned: plans.length, emailed, recorded });
 }

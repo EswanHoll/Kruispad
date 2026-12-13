@@ -172,7 +172,7 @@ describe("MED-2 / MUST-FIX _role_of fail-closed", () => {
     const sql = readFileSync(
       path.join(
         process.cwd(),
-        "supabase/migrations/20261213140000_ct14_create_request_no_profile_forbidden.sql",
+        "supabase/migrations/20261213115404_ct14_create_request_no_profile_forbidden.sql",
       ),
       "utf8",
     );

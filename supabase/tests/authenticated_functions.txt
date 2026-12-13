@@ -1,0 +1,19 @@
+# Approved kruispad functions executable by role authenticated (CT-19).
+# One signature per line: name(argtypes). CI fails if any other function
+# is executable by public, anon, or authenticated.
+is_admin()
+current_role()
+create_payment_request(date, text, payment_type, text, numeric)
+save_payment_request(uuid, date, text, payment_type, text, numeric)
+submit_payment_request(uuid)
+register_attachment(uuid, text, text, text, bigint, text)
+approver_1_approve(uuid)
+approver_1_decline(uuid, text)
+approver_2_approve(uuid)
+approver_2_decline(uuid, text)
+finance_pay(uuid)
+finance_decline(uuid, text)
+cancel_request(uuid, text)
+admin_add_note(uuid, text)
+admin_set_role(uuid, app_role)
+admin_invite_user(text, text, app_role)

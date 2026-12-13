@@ -46,18 +46,22 @@ function headerValue(req: VercelRequest, name: string): string | undefined {
   return typeof raw === "string" ? raw : undefined;
 }
 
+export type NotifyAuthResult =
+  | { mode: "secret" }
+  | { mode: "jwt"; userId: string };
+
 /**
  * Authorize POST /api/notify:
  * 1) shared secret `KRUISPAD_NOTIFY_SECRET__KRUISPAD` (legacy `__PROJ_KRUISPAD`) via header, or
- * 2) valid Supabase user JWT (Bearer).
+ * 2) valid Supabase user JWT (Bearer) — actor window checked against latest audit in notifyLogic.
  */
-export async function assertNotifyAuthorized(req: VercelRequest): Promise<void> {
+export async function assertNotifyAuthorized(req: VercelRequest): Promise<NotifyAuthResult> {
   const expected = kruispadNotifySecret();
   const provided =
     headerValue(req, "x-kruispad-notify-secret") ??
     headerValue(req, "x-kruispad-notify-key");
   if (expected && provided && provided === expected) {
-    return;
+    return { mode: "secret" };
   }
 
   const auth = headerValue(req, "authorization");
@@ -66,7 +70,9 @@ export async function assertNotifyAuthorized(req: VercelRequest): Promise<void> 
     if (token) {
       const supabase = createAdminClient();
       const { data, error } = await supabase.auth.getUser(token);
-      if (!error && data.user) return;
+      if (!error && data.user?.id) {
+        return { mode: "jwt", userId: data.user.id };
+      }
     }
   }
 

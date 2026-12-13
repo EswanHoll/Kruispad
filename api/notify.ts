@@ -14,6 +14,13 @@ import {
 import { filterActiveProfiles, profilesByActiveRole } from "../src/lib/notifyRecipients.js";
 import { sendgridApiKeyEnv, sendgridFromEnv } from "./_env.js";
 import {
+  assertJwtNotifyActor,
+  claimSucceeded,
+  deriveNotifyDispatch,
+  type AuditEventForNotify,
+  type NotifyAuth,
+} from "./notifyLogic.js";
+import {
   appBaseUrl,
   assertNotifyAuthorized,
   createAdminClient,
@@ -22,6 +29,7 @@ import {
 
 type NotifyBody = {
   requestId?: string;
+  /** Ignored — server derives dispatch from latest audit event (CT-19). */
   action?: string;
 };
 
@@ -38,6 +46,13 @@ type AttachmentRow = {
   file_name: string;
 };
 
+type OutMail = {
+  to: string[];
+  subject: string;
+  text: string;
+  html: string;
+};
+
 async function mint(supabase: AdminClient, recipientId: string, requestId: string, action: EmailAction) {
   const { data, error } = await supabase.rpc("mint_action_token", {
     p_recipient_id: recipientId,
@@ -49,7 +64,6 @@ async function mint(supabase: AdminClient, recipientId: string, requestId: strin
   return data as string;
 }
 
-/** Sign attachment URLs (7-day expiry unchanged). File names come from DB. */
 async function resolveAttachments(
   supabase: AdminClient,
   attachments: AttachmentRow[],
@@ -67,44 +81,76 @@ async function resolveAttachments(
   return out;
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method !== "POST") {
-    res.status(405).json({ error: "method_not_allowed" });
-    return;
-  }
-
-  try {
-    await assertNotifyAuthorized(req);
-  } catch {
-    res.status(401).json({ error: "unauthorized" });
-    return;
-  }
-
-  let supabase: AdminClient;
-  try {
-    supabase = createAdminClient();
-  } catch {
-    res.status(503).json({ error: "supabase_not_configured" });
-    return;
-  }
-
-  const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as NotifyBody;
-  if (!body.requestId || !body.action) {
-    res.status(400).json({ error: "invalid_body" });
-    return;
-  }
+/**
+ * Core notify orchestration — callable from the HTTP handler or in-process (api/action).
+ */
+export async function runNotify(opts: {
+  supabase: AdminClient;
+  requestId: string;
+  auth: NotifyAuth;
+  now?: Date;
+}): Promise<{ ok: true; emailed: number; skipped?: string } | { ok: false; status: number; error: string; detail?: string }> {
+  const now = opts.now ?? new Date();
+  const { supabase, requestId, auth } = opts;
 
   const { data: request, error: reqError } = await supabase
     .from("payment_requests")
     .select("*")
-    .eq("id", body.requestId)
+    .eq("id", requestId)
     .maybeSingle();
   if (reqError || !request) {
-    res.status(404).json({ error: "request_not_found" });
-    return;
+    return { ok: false, status: 404, error: "request_not_found" };
   }
 
-  // MED-1: never email inactive profiles (match cron/reminders.ts).
+  const { data: latestRows, error: auditError } = await supabase
+    .from("audit_events")
+    .select("id,request_id,actor_id,action,from_status,to_status,created_at,notified_at")
+    .eq("request_id", requestId)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (auditError) {
+    return { ok: false, status: 500, error: auditError.message };
+  }
+  const latest = (Array.isArray(latestRows) ? latestRows[0] : latestRows) as
+    | AuditEventForNotify
+    | undefined;
+  if (!latest) {
+    return { ok: false, status: 404, error: "audit_event_not_found" };
+  }
+
+  if (auth.mode === "jwt") {
+    try {
+      assertJwtNotifyActor(latest, auth.userId, now);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "forbidden_actor";
+      return {
+        ok: false,
+        status: message === "notify_window_expired" ? 403 : 403,
+        error: message,
+      };
+    }
+  }
+
+  // Atomic claim — replays return emailed: 0.
+  const { data: claimedRows, error: claimError } = await supabase
+    .from("audit_events")
+    .update({ notified_at: now.toISOString() })
+    .eq("id", latest.id)
+    .is("notified_at", null)
+    .select("id");
+  if (claimError) {
+    return { ok: false, status: 500, error: claimError.message };
+  }
+  const claimed = Array.isArray(claimedRows) ? claimedRows[0] : claimedRows;
+  if (!claimSucceeded(claimed as { id: string } | null)) {
+    return { ok: true, emailed: 0, skipped: "already_notified" };
+  }
+
+  const plan = deriveNotifyDispatch(latest);
+  if (plan.kind === "noop") {
+    return { ok: true, emailed: 0, skipped: "noop_event" };
+  }
+
   const [{ data: requestor }, { data: roleProfiles }, { data: attachments }] = await Promise.all([
     supabase
       .from("profiles")
@@ -141,14 +187,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const plainSummary = buildPlainSummary(summaryInput);
   const htmlSummary = buildHtmlSummary(summaryInput);
   const subjectBase = `Kruispad — ${request.beneficiary_name}`;
-  const action = body.action;
 
-  type OutMail = {
-    to: string[];
-    subject: string;
-    text: string;
-    html: string;
-  };
   const messages: OutMail[] = [];
 
   async function actionMail(
@@ -186,105 +225,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
-  if (action === "submit") {
+  for (const block of plan.actionRecipients) {
     await actionMail(
-      byRole("approver_1"),
-      ["approver_1_approve", "approver_1_decline"],
-      `${subjectBase} — awaiting your approval`,
-      "A payment request was submitted. Use the buttons below (no login).",
+      byRole(block.role),
+      block.actions,
+      `${subjectBase} ${block.subjectSuffix}`,
+      block.intro,
     );
-    await actionMail(
-      byRole("approver_2"),
-      ["approver_2_approve", "approver_2_decline"],
-      `${subjectBase} — awaiting your approval`,
-      "A payment request was submitted. Use the buttons below (no login).",
-    );
-  } else if (
-    (action === "approver_1_approve" || action === "approver_2_approve") &&
-    request.status === "fully_approved"
-  ) {
-    await actionMail(
-      byRole("finance"),
-      ["finance_pay", "finance_decline"],
-      `${subjectBase} — fully approved, ready to pay`,
-      "Both approvers approved. Open the Pay page, upload Proof of Payment, then mark paid — or decline with a reason (no login).",
-    );
-  } else if (action === "approver_1_approve" || action === "approver_2_approve") {
-    if (requestor?.email) {
+  }
+
+  if (plan.requestor && requestor?.email) {
+    const loginUrl = `${base}/login`;
+    const buttons = plan.requestor.loginCta
+      ? [{ label: "Sign in", url: loginUrl }]
+      : [{ label: "Open request", url: appLink }];
+    messages.push({
+      to: [requestor.email],
+      subject: `${subjectBase} ${plan.requestor.subjectSuffix}`,
+      text: `${plan.requestor.intro}\n\n${plainSummary}${
+        plan.requestor.loginCta ? `\n\nSign in: ${loginUrl}` : ""
+      }`,
+      html: buildHtmlEmail({
+        title: `${subjectBase} ${plan.requestor.subjectSuffix}`,
+        intro: plan.requestor.intro,
+        summaryHtml: htmlSummary,
+        buttons,
+      }),
+    });
+  }
+
+  if (plan.admins) {
+    for (const admin of byRole("admin")) {
+      if (!admin.email) continue;
       messages.push({
-        to: [requestor.email],
-        subject: `${subjectBase} — partial approval`,
-        text: `One approver has approved. Awaiting the second approval.\n\n${plainSummary}`,
+        to: [admin.email],
+        subject: `${subjectBase} ${plan.admins.subjectSuffix}`,
+        text: `${plan.admins.intro}\n\n${plainSummary}`,
         html: buildHtmlEmail({
-          title: `${subjectBase} — partial approval`,
-          intro: "One approver has approved. Awaiting the second approval.",
-          summaryHtml: htmlSummary,
-          buttons: [{ label: "Open request", url: appLink }],
-        }),
-      });
-    }
-  } else if (
-    action === "approver_1_decline" ||
-    action === "approver_2_decline" ||
-    action === "finance_decline"
-  ) {
-    if (requestor?.email) {
-      messages.push({
-        to: [requestor.email],
-        subject: `${subjectBase} — declined (returned to Drafted)`,
-        text: `Your request was declined and returned to Drafted. Sign in with a magic link to revise.\n\n${plainSummary}\n\nMagic link sign-in: ${base}/login`,
-        html: buildHtmlEmail({
-          title: `${subjectBase} — declined`,
-          intro: "Your request was declined and returned to Drafted. Use a magic link to sign in and revise.",
-          summaryHtml: htmlSummary,
-          buttons: [{ label: "Magic link sign-in", url: `${base}/login` }],
-        }),
-      });
-    }
-  } else if (action === "finance_pay") {
-    const admins = byRole("admin");
-    await actionMail(
-      admins,
-      ["file_document"],
-      `${subjectBase} — paid, ready to file`,
-      "Payment executed. Mark the document filed (no login).",
-    );
-    if (requestor?.email) {
-      messages.push({
-        to: [requestor.email],
-        subject: `${subjectBase} — paid`,
-        text: `Payment was executed. Pending filing.\n\n${plainSummary}`,
-        html: buildHtmlEmail({
-          title: `${subjectBase} — paid`,
-          intro: "Payment was executed. Pending filing.",
-          summaryHtml: htmlSummary,
-          buttons: [{ label: "Open request", url: appLink }],
-        }),
-      });
-    }
-  } else if (action === "file_document") {
-    if (requestor?.email) {
-      messages.push({
-        to: [requestor.email],
-        subject: `${subjectBase} — filed`,
-        text: `Document filed. Workflow complete.\n\n${plainSummary}`,
-        html: buildHtmlEmail({
-          title: `${subjectBase} — filed`,
-          intro: "Document filed. Workflow complete.",
-          summaryHtml: htmlSummary,
-          buttons: [{ label: "Open request", url: appLink }],
-        }),
-      });
-    }
-  } else if (action === "cancel_request") {
-    if (requestor?.email) {
-      messages.push({
-        to: [requestor.email],
-        subject: `${subjectBase} — cancelled`,
-        text: `This payment request was cancelled.\n\n${plainSummary}`,
-        html: buildHtmlEmail({
-          title: `${subjectBase} — cancelled`,
-          intro: "This payment request was cancelled.",
+          title: `${subjectBase} ${plan.admins.subjectSuffix}`,
+          intro: plan.admins.intro,
           summaryHtml: htmlSummary,
           buttons: [{ label: "Open request", url: appLink }],
         }),
@@ -292,18 +271,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
-  // ADR-0006 dual-read: scoped BWS names first, then host unsuffixed names.
   const sendgridKey = sendgridApiKeyEnv();
-  const from = sendgridFromEnv() ?? "noreply@gekkoflow.com";
-
+  const from = sendgridFromEnv();
+  if (!from) {
+    return { ok: false, status: 503, error: "sender_not_configured" };
+  }
   if (!sendgridKey) {
-    res.status(202).json({
-      ok: true,
-      emailed: 0,
-      prepared: messages.length,
-      skipped: "sendgrid_not_configured",
-    });
-    return;
+    return { ok: true, emailed: 0, skipped: "sendgrid_not_configured" };
   }
 
   sgMail.setApiKey(sendgridKey);
@@ -318,16 +292,72 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         subject: msg.subject,
         text: msg.text,
         html: msg.html,
-        // Action links are single-use tokens: never route them through click tracking.
         trackingSettings: { clickTracking: { enable: false, enableText: false } },
       });
     } catch (err: unknown) {
       const detail = err instanceof Error ? err.message : "send_failed";
-      res.status(502).json({ error: "sendgrid_send_failed", detail });
-      return;
+      return { ok: false, status: 502, error: "sendgrid_send_failed", detail };
     }
     emailed += recipients.length;
   }
 
-  res.status(200).json({ ok: true, emailed });
+  return { ok: true, emailed };
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "method_not_allowed" });
+    return;
+  }
+
+  let auth: NotifyAuth;
+  try {
+    auth = await assertNotifyAuthorized(req);
+  } catch {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+
+  let supabase: AdminClient;
+  try {
+    supabase = createAdminClient();
+  } catch {
+    res.status(503).json({ error: "supabase_not_configured" });
+    return;
+  }
+
+  const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as NotifyBody;
+  if (!body.requestId) {
+    res.status(400).json({ error: "invalid_body" });
+    return;
+  }
+
+  const result = await runNotify({
+    supabase,
+    requestId: body.requestId,
+    auth,
+  });
+
+  if (!result.ok) {
+    res.status(result.status).json({
+      error: result.error,
+      ...(result.detail ? { detail: result.detail } : {}),
+    });
+    return;
+  }
+
+  if (result.skipped === "sendgrid_not_configured") {
+    res.status(202).json({
+      ok: true,
+      emailed: 0,
+      skipped: result.skipped,
+    });
+    return;
+  }
+
+  res.status(200).json({
+    ok: true,
+    emailed: result.emailed,
+    ...(result.skipped ? { skipped: result.skipped } : {}),
+  });
 }

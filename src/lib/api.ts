@@ -326,13 +326,15 @@ export async function transition(
     approver_2_decline: "approver_2_decline",
     finance_pay: "finance_pay",
     finance_decline: "finance_decline",
-    file_document: "file_document",
     cancel_request: "cancel_request",
     admin_note: "admin_add_note",
   };
 
   if (action === "save_draft") {
     throw new Error("Use saveRequest for draft saves");
+  }
+  if (action === "file_document") {
+    throw new Error("Filing is automatic on Paid");
   }
 
   const fn = map[action];
@@ -366,7 +368,7 @@ export async function transition(
     notifyHeaders.Authorization = `Bearer ${accessToken}`;
   }
   await safeAwaitNotify((signal) =>
-    fetch(API.notify, buildNotifyInit({ requestId, action }, notifyHeaders, signal)),
+    fetch(API.notify, buildNotifyInit({ requestId }, notifyHeaders, signal)),
   );
 
   return data as PaymentRequest;

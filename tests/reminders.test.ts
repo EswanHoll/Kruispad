@@ -71,7 +71,7 @@ describe("reminders (CT-12)", () => {
     expect(plans[0]?.recipientRoles).toEqual(["approver_2"]);
   });
 
-  it("targets finance and admin for later stages", () => {
+  it("targets finance for fully_approved; no paid/filing stage (CT-19)", () => {
     const finance = planRemindersForRequest(
       candidate({
         status: "fully_approved",
@@ -84,7 +84,7 @@ describe("reminders (CT-12)", () => {
     expect(finance.plans[0]?.thresholdDays).toBe(3);
     expect(finance.plans[0]?.recipientRoles).toEqual(["finance"]);
 
-    const admin = planRemindersForRequest(
+    const paid = planRemindersForRequest(
       candidate({
         status: "paid",
         statusEnteredAt: "2026-12-06T08:00:00.000Z",
@@ -92,8 +92,8 @@ describe("reminders (CT-12)", () => {
       new Set(),
       NOW,
     );
-    expect(admin.plans.some((p) => p.thresholdDays === 7)).toBe(true);
-    expect(admin.plans[0]?.recipientRoles).toEqual(["admin"]);
+    expect(paid.plans).toEqual([]);
+    expect(paid.stuck).toBe(false);
   });
 
   it("builds stuck list for admin dashboard", () => {
@@ -122,9 +122,9 @@ describe("reminders (CT-12)", () => {
     expect(selectReminderPlans(rows, sent, NOW)).toEqual([]);
   });
 
-  it("maps roles to email actions", () => {
+  it("maps roles to email actions (no admin/file_document)", () => {
     expect(actionsForRole("finance")).toEqual(["finance_pay", "finance_decline"]);
-    expect(actionsForRole("admin")).toEqual(["file_document"]);
+    expect(actionsForRole("approver_1")).toEqual(["approver_1_approve", "approver_1_decline"]);
   });
 
   it("requires Bearer CRON_SECRET", () => {

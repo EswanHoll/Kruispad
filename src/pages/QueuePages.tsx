@@ -55,13 +55,6 @@ export function PaymentQueuePage() {
   return <StatusQueue title="Payment queue" status="fully_approved" />;
 }
 
-export function FilingQueuePage() {
-  return <StatusQueue title="Filing queue" status="paid" />;
-}
-
-/** @deprecated Use FilingQueuePage */
-export const PrintQueuePage = FilingQueuePage;
-
 export function AllRequestsPage() {
   const { profile } = useAuth();
   const [rows, setRows] = useState<PaymentRequest[]>([]);

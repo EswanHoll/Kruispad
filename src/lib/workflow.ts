@@ -44,25 +44,21 @@ export interface TransitionResult {
     | "partial_approve"
     | "fully_approved"
     | "declined"
-    | "paid"
-    | "filed"
+    | "paid_and_filed"
     | "cancelled"
     | null;
 }
 
-/** Paid is one-way: only filed (or admin_note) may follow. */
-const POST_PAID_ACTIONS: ReadonlySet<WorkflowAction> = new Set(["file_document", "admin_note"]);
-
+/** Paid is one-way and transient (auto-filed). Only admin_note may touch post-Paid states. */
 function assertNotLeavingPaid(request: PaymentRequest, action: WorkflowAction) {
-  if (request.status === "paid" && !POST_PAID_ACTIONS.has(action)) {
-    throw new WorkflowError(
-      "Paid is one-way; only filing or an admin note is allowed",
-      "invalid_state",
-    );
-  }
-  if (request.status === "filed" || request.status === "cancelled") {
+  if (request.status === "paid" || request.status === "filed" || request.status === "cancelled") {
     if (action !== "admin_note") {
-      throw new WorkflowError(`Request is final (${request.status})`, "invalid_state");
+      throw new WorkflowError(
+        request.status === "paid"
+          ? "Paid is one-way and auto-filed; only an admin note is allowed"
+          : `Request is final (${request.status})`,
+        "invalid_state",
+      );
     }
   }
 }
@@ -299,9 +295,10 @@ export function applyTransition(input: TransitionInput): TransitionResult {
           "validation",
         );
       }
+      // CT-19: Paid is transient — auto-file in the same step.
       const next: PaymentRequest = {
         ...request,
-        status: "paid",
+        status: "filed",
         status_entered_at: now,
         finance_action_at: now,
         finance_decline_reason: null,
@@ -310,10 +307,10 @@ export function applyTransition(input: TransitionInput): TransitionResult {
       return {
         request: next,
         fromStatus,
-        toStatus: "paid",
+        toStatus: "filed",
         auditAction: "finance_pay",
         reason: null,
-        notify: "paid",
+        notify: "paid_and_filed",
       };
     }
 
@@ -340,24 +337,10 @@ export function applyTransition(input: TransitionInput): TransitionResult {
     }
 
     case "file_document": {
-      if (actorRole !== "admin") {
-        throw new WorkflowError("Only Admin may file documents", "forbidden");
-      }
-      assertStatus(request, "paid");
-      const next: PaymentRequest = {
-        ...request,
-        status: "filed",
-        status_entered_at: now,
-        updated_at: now,
-      };
-      return {
-        request: next,
-        fromStatus,
-        toStatus: "filed",
-        auditAction: "file_document",
-        reason: null,
-        notify: "filed",
-      };
+      throw new WorkflowError(
+        "Filing is automatic when Finance marks Paid",
+        "invalid_state",
+      );
     }
 
     case "cancel_request": {
@@ -487,6 +470,6 @@ export function queueFilter(
     return status === "submitted" && (approver2Status ?? "pending") === "pending";
   }
   if (role === "finance") return status === "fully_approved";
-  if (role === "admin") return status === "paid";
+  // Admin filing queue removed (CT-19) — Paid auto-files.
   return false;
 }

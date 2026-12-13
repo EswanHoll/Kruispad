@@ -17,12 +17,3 @@ export const API = {
   registrations: "/api/admin/registrations",
   cronReminders: "/api/cron/reminders",
 } as const;
-
-/** Resolve API origin from APP_BASE_URL. */
-export function apiOriginFromAppBase(appBaseUrl: string): string {
-  try {
-    return new URL(appBaseUrl).origin;
-  } catch {
-    return "http://localhost:5173";
-  }
-}

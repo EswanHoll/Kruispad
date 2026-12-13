@@ -1,6 +1,7 @@
 /**
- * Reminder selection + idempotency (CT-12).
+ * Reminder selection + idempotency (CT-12 / CT-19).
  * Pure helpers mirrored by /api/cron/reminders and SQL tracking table.
+ * Paid is no longer a reminder stage (auto-filed on Paid).
  */
 
 import type { AppRole, LaneStatus, RequestStatus } from "./types.js";
@@ -9,7 +10,7 @@ export const REMINDER_THRESHOLDS = [3, 7] as const;
 export type ReminderThresholdDays = (typeof REMINDER_THRESHOLDS)[number];
 
 /** Stages that wait on a role holder and receive 3/7-day reminders. */
-export const REMINDER_STAGES = ["submitted", "fully_approved", "paid"] as const;
+export const REMINDER_STAGES = ["submitted", "fully_approved"] as const;
 export type ReminderStage = (typeof REMINDER_STAGES)[number];
 
 export type ReminderSentKey = {
@@ -30,7 +31,7 @@ export type ReminderCandidate = {
 
 export type ReminderRecipientRole = Extract<
   AppRole,
-  "approver_1" | "approver_2" | "finance" | "admin"
+  "approver_1" | "approver_2" | "finance"
 >;
 
 export type ReminderPlan = {
@@ -66,7 +67,6 @@ export function waitingRolesForStage(candidate: ReminderCandidate): ReminderReci
     return roles;
   }
   if (candidate.status === "fully_approved") return ["finance"];
-  if (candidate.status === "paid") return ["admin"];
   return [];
 }
 

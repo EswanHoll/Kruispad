@@ -10,11 +10,11 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
-    "test": "vitest run && node scripts/smoke-api-esm.mjs",
+    "test": "vitest run && node scripts/smoke-api-esm.mjs && node scripts/check-authenticated-functions.mjs",
     "test:unit": "vitest run",
     "test:api-esm": "node scripts/smoke-api-esm.mjs",
+    "test:acl": "node scripts/check-authenticated-functions.mjs",
     "test:watch": "vitest",
-    "prepare:gekkoflow-mount": "node scripts/prepare-gekkoflow-mount.mjs",
     "db:push": "supabase db push",
     "db:start": "supabase start",
     "db:stop": "supabase stop"

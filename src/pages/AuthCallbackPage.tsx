@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/useAuth";
 import { fetchProfile } from "@/lib/api";
+import { isGoogleOAuthDomainAllowed } from "@/lib/googleDomains";
 import { supabase } from "@/lib/supabase";
 
 /**
  * OAuth redirect target. Supabase detectSessionInUrl hydrates the session;
- * we reject Auth users with no kruispad.profiles row (invite-only).
+ * we reject Auth users with no kruispad.profiles row (invite-only) and
+ * Google accounts outside the allowlisted domains (CT-19 M5).
  */
 export function AuthCallbackPage() {
   const { loading, session, profile, signOut, refreshProfile } = useAuth();
@@ -26,6 +28,18 @@ export function AuthCallbackPage() {
       if (!active) {
         setFailed(true);
         setMessage("Sign-in did not complete. Try again from the login page.");
+        return;
+      }
+
+      const provider = active.user.app_metadata?.provider;
+      const email = active.user.email;
+      if (provider === "google" && !isGoogleOAuthDomainAllowed(email)) {
+        await signOut();
+        if (cancelled) return;
+        setFailed(true);
+        setMessage(
+          "Google sign-in is limited to @kruispadhazeldean.co.za and @gekkotech.co.za accounts.",
+        );
         return;
       }
 

@@ -102,14 +102,14 @@ describe("appBaseUrlEnv", () => {
   it("prefers v2 over legacy when both are set", () => {
     clearTracked();
     process.env.APP_BASE_URL__KRUISPAD = "https://app.kruispadhazeldean.co.za";
-    process.env.APP_BASE_URL__PROJ_KRUISPAD = "https://gekkoflow.com/kruispad";
+    process.env.APP_BASE_URL__PROJ_KRUISPAD = "https://legacy.example.test/kruispad";
     expect(appBaseUrlEnv()).toBe("https://app.kruispadhazeldean.co.za");
   });
 
   it("uses legacy when v2 is unset", () => {
     clearTracked();
-    process.env.APP_BASE_URL__PROJ_KRUISPAD = "https://gekkoflow.com/kruispad";
-    expect(appBaseUrlEnv()).toBe("https://gekkoflow.com/kruispad");
+    process.env.APP_BASE_URL__PROJ_KRUISPAD = "https://app.kruispadhazeldean.co.za";
+    expect(appBaseUrlEnv()).toBe("https://app.kruispadhazeldean.co.za");
   });
 
   it("uses v2 when legacy is unset", () => {

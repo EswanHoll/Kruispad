@@ -7,7 +7,8 @@
 
 export type NotifyPayload = {
   requestId: string;
-  action: string;
+  /** Deprecated — server derives dispatch from latest audit event (CT-19). */
+  action?: string;
 };
 
 export type NotifyResult = { ok: true } | { ok: false; error: string };

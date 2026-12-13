@@ -268,11 +268,6 @@ export function RequestDetailPage() {
               </button>
             </>
           )}
-          {profile.role === "admin" && request.status === "paid" && (
-            <button className="btn btn-primary" disabled={busy} onClick={() => void run("file_document")}>
-              Mark filed
-            </button>
-          )}
           {cancellable && (
             <button
               className="btn btn-danger"

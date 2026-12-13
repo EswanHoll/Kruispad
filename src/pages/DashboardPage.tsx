@@ -99,11 +99,6 @@ export function DashboardPage() {
           </Link>
         )}
         {profile?.role === "admin" && (
-          <Link className="btn btn-secondary" to="/queues/filing">
-            Filing queue
-          </Link>
-        )}
-        {profile?.role === "admin" && (
           <Link className="btn btn-secondary" to="/all-requests">
             Browse all requests
           </Link>

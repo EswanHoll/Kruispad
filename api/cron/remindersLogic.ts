@@ -1,5 +1,5 @@
 /**
- * Pure cron reminder orchestration helpers (CT-12).
+ * Pure cron reminder orchestration helpers (CT-12 / CT-19).
  * Kept separate from the Vercel handler so unit tests need no Supabase/SendGrid.
  */
 
@@ -44,8 +44,6 @@ export function actionsForRole(
       return ["approver_2_approve", "approver_2_decline"];
     case "finance":
       return ["finance_pay", "finance_decline"];
-    case "admin":
-      return ["file_document"];
     default: {
       const _x: never = role;
       return _x;
@@ -131,7 +129,7 @@ export function reminderIntro(thresholdDays: number, stage: string): string {
       ? "approval"
       : stage === "fully_approved"
         ? "payment"
-        : "filing";
+        : "action";
   return `This payment request has been waiting for ${waitLabel} for ${thresholdDays} or more days. A fresh Action Link is below (single-use, no login).`;
 }
 
