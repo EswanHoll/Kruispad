@@ -119,10 +119,10 @@ export function RequestDetailPage() {
   const cancellable = canCancelRequest(request, profile.role, user.id);
 
   return (
-    <div className="rise" style={{ display: "grid", gap: "1.25rem", maxWidth: 900 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
-        <div>
-          <h1 style={{ margin: 0 }}>{request.beneficiary_name}</h1>
+    <div className="rise" style={{ display: "grid", gap: "1.25rem", maxWidth: "min(900px, 100%)" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", minWidth: 0 }}>
+        <div style={{ minWidth: 0 }}>
+          <h1 style={{ margin: 0, overflowWrap: "anywhere" }}>{request.beneficiary_name}</h1>
           <p style={{ margin: "0.35rem 0 0" }}>
             <StatusBadge status={request.status} /> · {PAYMENT_TYPE_LABELS[request.payment_type]} ·{" "}
             <TabularNum>{formatZar(Number(request.amount))}</TabularNum>
