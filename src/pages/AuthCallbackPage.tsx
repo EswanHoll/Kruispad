@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/useAuth";
 import { fetchProfile } from "@/lib/api";
@@ -15,9 +15,17 @@ export function AuthCallbackPage() {
   const navigate = useNavigate();
   const [message, setMessage] = useState("Signing you in…");
   const [failed, setFailed] = useState(false);
+  /** Preserve terminal failure copy across signOut → session=null re-runs. */
+  const lockedFailure = useRef<string | null>(null);
 
   useEffect(() => {
     if (loading) return;
+
+    if (lockedFailure.current) {
+      setFailed(true);
+      setMessage(lockedFailure.current);
+      return;
+    }
 
     let cancelled = false;
 
@@ -34,12 +42,12 @@ export function AuthCallbackPage() {
       const provider = active.user.app_metadata?.provider;
       const email = active.user.email;
       if (provider === "google" && !isGoogleOAuthDomainAllowed(email)) {
-        await signOut();
-        if (cancelled) return;
+        const domainMessage =
+          "Google sign-in is limited to @kruispadhazeldean.co.za and @gekkotech.co.za accounts.";
+        lockedFailure.current = domainMessage;
         setFailed(true);
-        setMessage(
-          "Google sign-in is limited to @kruispadhazeldean.co.za and @gekkotech.co.za accounts.",
-        );
+        setMessage(domainMessage);
+        await signOut();
         return;
       }
 
@@ -55,12 +63,12 @@ export function AuthCallbackPage() {
       if (cancelled) return;
 
       if (!nextProfile) {
-        await signOut();
-        if (cancelled) return;
+        const inviteMessage =
+          "No invite for this Google account. Ask an admin to invite your email first.";
+        lockedFailure.current = inviteMessage;
         setFailed(true);
-        setMessage(
-          "No invite for this Google account. Ask an admin to invite your email first.",
-        );
+        setMessage(inviteMessage);
+        await signOut();
         return;
       }
 

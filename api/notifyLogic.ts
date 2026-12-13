@@ -194,3 +194,16 @@ export function assertJwtNotifyActor(
 export function claimSucceeded(updated: { id: string } | null | undefined): boolean {
   return Boolean(updated?.id);
 }
+
+/**
+ * Delivery env must be validated *before* claiming notified_at (CT-19 MUST-FIX).
+ * Missing sender or SendGrid key → 503 without stamping the event.
+ */
+export function validateNotifyDeliveryConfig(opts: {
+  from: string | undefined;
+  sendgridKey: string | undefined;
+}): { ok: true; from: string; sendgridKey: string } | { ok: false; error: "sender_not_configured" | "sendgrid_not_configured" } {
+  if (!opts.from) return { ok: false, error: "sender_not_configured" };
+  if (!opts.sendgridKey) return { ok: false, error: "sendgrid_not_configured" };
+  return { ok: true, from: opts.from, sendgridKey: opts.sendgridKey };
+}

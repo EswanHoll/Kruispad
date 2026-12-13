@@ -295,6 +295,7 @@ export function RequestDetailPage() {
           {audit.map((event) => (
             <li key={event.id}>
               <strong>{event.action}</strong>
+              {event.payload?.channel === "auto" ? " (automatic)" : null}
               <div style={{ fontSize: "0.9rem" }}>
                 {event.from_status ?? "—"} → {event.to_status ?? "—"} · {formatSast(event.created_at)}
               </div>

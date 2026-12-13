@@ -17,6 +17,7 @@ import {
   assertJwtNotifyActor,
   claimSucceeded,
   deriveNotifyDispatch,
+  validateNotifyDeliveryConfig,
   type AuditEventForNotify,
   type NotifyAuth,
 } from "./notifyLogic.js";
@@ -53,6 +54,9 @@ type OutMail = {
   html: string;
 };
 
+type NotifyFail = { ok: false; status: number; error: string; detail?: string };
+type NotifyOk = { ok: true; emailed: number; skipped?: string };
+
 async function mint(supabase: AdminClient, recipientId: string, requestId: string, action: EmailAction) {
   const { data, error } = await supabase.rpc("mint_action_token", {
     p_recipient_id: recipientId,
@@ -81,6 +85,19 @@ async function resolveAttachments(
   return out;
 }
 
+/** Clear a notify claim so a transient failure can retry cleanly. */
+export async function releaseNotifyClaim(
+  supabase: AdminClient,
+  eventId: string,
+  claimedAt: string,
+): Promise<void> {
+  await supabase
+    .from("audit_events")
+    .update({ notified_at: null })
+    .eq("id", eventId)
+    .eq("notified_at", claimedAt);
+}
+
 /**
  * Core notify orchestration — callable from the HTTP handler or in-process (api/action).
  */
@@ -89,9 +106,31 @@ export async function runNotify(opts: {
   requestId: string;
   auth: NotifyAuth;
   now?: Date;
-}): Promise<{ ok: true; emailed: number; skipped?: string } | { ok: false; status: number; error: string; detail?: string }> {
+  /** Test overrides — production reads process.env via helpers. */
+  delivery?: { from?: string; sendgridKey?: string };
+  /** Test override for SendGrid send. */
+  sendMail?: (msg: {
+    to: string[];
+    from: string;
+    subject: string;
+    text: string;
+    html: string;
+  }) => Promise<void>;
+}): Promise<NotifyOk | NotifyFail> {
   const now = opts.now ?? new Date();
   const { supabase, requestId, auth } = opts;
+  const claimedAt = now.toISOString();
+  let claimedEventId: string | null = null;
+
+  const releaseIfClaimed = async () => {
+    if (!claimedEventId) return;
+    try {
+      await releaseNotifyClaim(supabase, claimedEventId, claimedAt);
+    } catch {
+      // Best-effort rollback; surface the original failure to the caller.
+    }
+    claimedEventId = null;
+  };
 
   const { data: request, error: reqError } = await supabase
     .from("payment_requests")
@@ -107,6 +146,7 @@ export async function runNotify(opts: {
     .select("id,request_id,actor_id,action,from_status,to_status,created_at,notified_at")
     .eq("request_id", requestId)
     .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(1);
   if (auditError) {
     return { ok: false, status: 500, error: auditError.message };
@@ -125,16 +165,27 @@ export async function runNotify(opts: {
       const message = err instanceof Error ? err.message : "forbidden_actor";
       return {
         ok: false,
-        status: message === "notify_window_expired" ? 403 : 403,
+        status: 403,
         error: message,
       };
     }
   }
 
+  // MUST-FIX: validate delivery config before claiming notified_at.
+  // When `delivery` is passed (tests), do not fall back to process.env for omitted keys.
+  const delivery = validateNotifyDeliveryConfig(
+    opts.delivery
+      ? { from: opts.delivery.from, sendgridKey: opts.delivery.sendgridKey }
+      : { from: sendgridFromEnv(), sendgridKey: sendgridApiKeyEnv() },
+  );
+  if (!delivery.ok) {
+    return { ok: false, status: 503, error: delivery.error };
+  }
+
   // Atomic claim — replays return emailed: 0.
   const { data: claimedRows, error: claimError } = await supabase
     .from("audit_events")
-    .update({ notified_at: now.toISOString() })
+    .update({ notified_at: claimedAt })
     .eq("id", latest.id)
     .is("notified_at", null)
     .select("id");
@@ -145,163 +196,176 @@ export async function runNotify(opts: {
   if (!claimSucceeded(claimed as { id: string } | null)) {
     return { ok: true, emailed: 0, skipped: "already_notified" };
   }
+  claimedEventId = latest.id;
 
-  const plan = deriveNotifyDispatch(latest);
-  if (plan.kind === "noop") {
-    return { ok: true, emailed: 0, skipped: "noop_event" };
-  }
+  try {
+    const plan = deriveNotifyDispatch(latest);
+    if (plan.kind === "noop") {
+      // No emails to send — keep claim so we do not re-process noop forever.
+      return { ok: true, emailed: 0, skipped: "noop_event" };
+    }
 
-  const [{ data: requestor }, { data: roleProfiles }, { data: attachments }] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("*")
-      .eq("id", request.requestor_id)
-      .eq("is_active", true)
-      .maybeSingle(),
-    supabase
-      .from("profiles")
-      .select("*")
-      .eq("is_active", true)
-      .in("role", ["approver_1", "approver_2", "finance", "admin"]),
-    supabase.from("request_attachments").select("storage_path,file_name").eq("request_id", request.id),
-  ]);
+    const [{ data: requestor }, { data: roleProfiles }, { data: attachments }] = await Promise.all([
+      supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", request.requestor_id)
+        .eq("is_active", true)
+        .maybeSingle(),
+      supabase
+        .from("profiles")
+        .select("*")
+        .eq("is_active", true)
+        .in("role", ["approver_1", "approver_2", "finance", "admin"]),
+      supabase.from("request_attachments").select("storage_path,file_name").eq("request_id", request.id),
+    ]);
 
-  const activeRoleProfiles = filterActiveProfiles((roleProfiles ?? []) as ProfileRow[]);
-  const byRole = (role: string) => profilesByActiveRole(activeRoleProfiles, role);
+    const activeRoleProfiles = filterActiveProfiles((roleProfiles ?? []) as ProfileRow[]);
+    const byRole = (role: string) => profilesByActiveRole(activeRoleProfiles, role);
 
-  const base = appBaseUrl();
-  const appLink = `${base}/requests/${request.id}`;
-  const resolvedAttachments = await resolveAttachments(
-    supabase,
-    (attachments ?? []) as AttachmentRow[],
-  );
-  const summaryInput = {
-    beneficiary: request.beneficiary_name as string,
-    amount: Number(request.amount),
-    paymentType: request.payment_type as string,
-    dateRequested: request.date_requested as string,
-    description: request.description as string,
-    attachments: resolvedAttachments,
-    link: appLink,
-  };
-  const plainSummary = buildPlainSummary(summaryInput);
-  const htmlSummary = buildHtmlSummary(summaryInput);
-  const subjectBase = `Kruispad — ${request.beneficiary_name}`;
+    const base = appBaseUrl();
+    const appLink = `${base}/requests/${request.id}`;
+    const resolvedAttachments = await resolveAttachments(
+      supabase,
+      (attachments ?? []) as AttachmentRow[],
+    );
+    const summaryInput = {
+      beneficiary: request.beneficiary_name as string,
+      amount: Number(request.amount),
+      paymentType: request.payment_type as string,
+      dateRequested: request.date_requested as string,
+      description: request.description as string,
+      attachments: resolvedAttachments,
+      link: appLink,
+    };
+    const plainSummary = buildPlainSummary(summaryInput);
+    const htmlSummary = buildHtmlSummary(summaryInput);
+    const subjectBase = `Kruispad — ${request.beneficiary_name}`;
 
-  const messages: OutMail[] = [];
+    const messages: OutMail[] = [];
 
-  async function actionMail(
-    recipients: ProfileRow[],
-    actions: EmailAction[],
-    subject: string,
-    intro: string,
-  ) {
-    for (const person of recipients) {
-      if (!person.email) continue;
-      const buttons: { label: string; url: string; primary?: boolean }[] = [];
-      const textButtons: string[] = [];
-      for (const act of actions) {
-        const raw = await mint(supabase, person.id, request.id, act);
-        const url = buildActionUrl(base, raw);
-        const label = actionButtonLabel(act);
-        buttons.push({
-          label,
-          url,
-          primary: !act.includes("decline"),
+    async function actionMail(
+      recipients: ProfileRow[],
+      actions: EmailAction[],
+      subject: string,
+      intro: string,
+    ) {
+      for (const person of recipients) {
+        if (!person.email) continue;
+        const buttons: { label: string; url: string; primary?: boolean }[] = [];
+        const textButtons: string[] = [];
+        for (const act of actions) {
+          const raw = await mint(supabase, person.id, request.id, act);
+          const url = buildActionUrl(base, raw);
+          const label = actionButtonLabel(act);
+          buttons.push({
+            label,
+            url,
+            primary: !act.includes("decline"),
+          });
+          textButtons.push(`${label}: ${url}`);
+        }
+        messages.push({
+          to: [person.email],
+          subject,
+          text: `${intro}\n\n${plainSummary}\n\nActions (open in browser — do not reply):\n${textButtons.join("\n")}`,
+          html: buildHtmlEmail({
+            title: subject,
+            intro,
+            summaryHtml: htmlSummary,
+            buttons,
+          }),
         });
-        textButtons.push(`${label}: ${url}`);
       }
+    }
+
+    for (const block of plan.actionRecipients) {
+      await actionMail(
+        byRole(block.role),
+        block.actions,
+        `${subjectBase} ${block.subjectSuffix}`,
+        block.intro,
+      );
+    }
+
+    if (plan.requestor && requestor?.email) {
+      const loginUrl = `${base}/login`;
+      const buttons = plan.requestor.loginCta
+        ? [{ label: "Sign in", url: loginUrl }]
+        : [{ label: "Open request", url: appLink }];
       messages.push({
-        to: [person.email],
-        subject,
-        text: `${intro}\n\n${plainSummary}\n\nActions (open in browser — do not reply):\n${textButtons.join("\n")}`,
+        to: [requestor.email],
+        subject: `${subjectBase} ${plan.requestor.subjectSuffix}`,
+        text: `${plan.requestor.intro}\n\n${plainSummary}${
+          plan.requestor.loginCta ? `\n\nSign in: ${loginUrl}` : ""
+        }`,
         html: buildHtmlEmail({
-          title: subject,
-          intro,
+          title: `${subjectBase} ${plan.requestor.subjectSuffix}`,
+          intro: plan.requestor.intro,
           summaryHtml: htmlSummary,
           buttons,
         }),
       });
     }
-  }
 
-  for (const block of plan.actionRecipients) {
-    await actionMail(
-      byRole(block.role),
-      block.actions,
-      `${subjectBase} ${block.subjectSuffix}`,
-      block.intro,
-    );
-  }
-
-  if (plan.requestor && requestor?.email) {
-    const loginUrl = `${base}/login`;
-    const buttons = plan.requestor.loginCta
-      ? [{ label: "Sign in", url: loginUrl }]
-      : [{ label: "Open request", url: appLink }];
-    messages.push({
-      to: [requestor.email],
-      subject: `${subjectBase} ${plan.requestor.subjectSuffix}`,
-      text: `${plan.requestor.intro}\n\n${plainSummary}${
-        plan.requestor.loginCta ? `\n\nSign in: ${loginUrl}` : ""
-      }`,
-      html: buildHtmlEmail({
-        title: `${subjectBase} ${plan.requestor.subjectSuffix}`,
-        intro: plan.requestor.intro,
-        summaryHtml: htmlSummary,
-        buttons,
-      }),
-    });
-  }
-
-  if (plan.admins) {
-    for (const admin of byRole("admin")) {
-      if (!admin.email) continue;
-      messages.push({
-        to: [admin.email],
-        subject: `${subjectBase} ${plan.admins.subjectSuffix}`,
-        text: `${plan.admins.intro}\n\n${plainSummary}`,
-        html: buildHtmlEmail({
-          title: `${subjectBase} ${plan.admins.subjectSuffix}`,
-          intro: plan.admins.intro,
-          summaryHtml: htmlSummary,
-          buttons: [{ label: "Open request", url: appLink }],
-        }),
-      });
+    if (plan.admins) {
+      for (const admin of byRole("admin")) {
+        if (!admin.email) continue;
+        messages.push({
+          to: [admin.email],
+          subject: `${subjectBase} ${plan.admins.subjectSuffix}`,
+          text: `${plan.admins.intro}\n\n${plainSummary}`,
+          html: buildHtmlEmail({
+            title: `${subjectBase} ${plan.admins.subjectSuffix}`,
+            intro: plan.admins.intro,
+            summaryHtml: htmlSummary,
+            buttons: [{ label: "Open request", url: appLink }],
+          }),
+        });
+      }
     }
-  }
 
-  const sendgridKey = sendgridApiKeyEnv();
-  const from = sendgridFromEnv();
-  if (!from) {
-    return { ok: false, status: 503, error: "sender_not_configured" };
-  }
-  if (!sendgridKey) {
-    return { ok: true, emailed: 0, skipped: "sendgrid_not_configured" };
-  }
-
-  sgMail.setApiKey(sendgridKey);
-  let emailed = 0;
-  for (const msg of messages) {
-    const recipients = [...new Set(msg.to.filter(Boolean))];
-    if (recipients.length === 0) continue;
-    try {
-      await sgMail.send({
-        to: recipients,
-        from,
-        subject: msg.subject,
-        text: msg.text,
-        html: msg.html,
-        trackingSettings: { clickTracking: { enable: false, enableText: false } },
+    const send =
+      opts.sendMail ??
+      (async (msg) => {
+        sgMail.setApiKey(delivery.sendgridKey);
+        await sgMail.send({
+          to: msg.to,
+          from: msg.from,
+          subject: msg.subject,
+          text: msg.text,
+          html: msg.html,
+          trackingSettings: { clickTracking: { enable: false, enableText: false } },
+        });
       });
-    } catch (err: unknown) {
-      const detail = err instanceof Error ? err.message : "send_failed";
-      return { ok: false, status: 502, error: "sendgrid_send_failed", detail };
-    }
-    emailed += recipients.length;
-  }
 
-  return { ok: true, emailed };
+    let emailed = 0;
+    for (const msg of messages) {
+      const recipients = [...new Set(msg.to.filter(Boolean))];
+      if (recipients.length === 0) continue;
+      try {
+        await send({
+          to: recipients,
+          from: delivery.from,
+          subject: msg.subject,
+          text: msg.text,
+          html: msg.html,
+        });
+      } catch (err: unknown) {
+        const detail = err instanceof Error ? err.message : "send_failed";
+        await releaseIfClaimed();
+        return { ok: false, status: 502, error: "sendgrid_send_failed", detail };
+      }
+      emailed += recipients.length;
+    }
+
+    return { ok: true, emailed };
+  } catch (err: unknown) {
+    // Token mint / query failures after claim — release so retry can send Action Links.
+    await releaseIfClaimed();
+    const detail = err instanceof Error ? err.message : "notify_failed";
+    return { ok: false, status: 502, error: "notify_prepare_failed", detail };
+  }
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -342,15 +406,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(result.status).json({
       error: result.error,
       ...(result.detail ? { detail: result.detail } : {}),
-    });
-    return;
-  }
-
-  if (result.skipped === "sendgrid_not_configured") {
-    res.status(202).json({
-      ok: true,
-      emailed: 0,
-      skipped: result.skipped,
     });
     return;
   }

@@ -2,7 +2,6 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/auth/useAuth";
-import { GOOGLE_OAUTH_ALLOWED_DOMAINS } from "@/lib/googleDomains";
 import { mapLoginErrorMessage } from "@/lib/loginErrors";
 import { APP_BASENAME } from "@/lib/paths";
 import { supabase } from "@/lib/supabase";
@@ -70,10 +69,8 @@ export function LoginPage() {
         provider: "google",
         options: {
           redirectTo: `${window.location.origin}/auth/callback`,
-          // Hint Google account picker toward allowlisted Workspace domains (M5).
-          queryParams: {
-            hd: GOOGLE_OAUTH_ALLOWED_DOMAINS[0],
-          },
+          // Domain gate is DB trigger + AuthCallbackPage — no single-domain hd hint
+          // (would steer @gekkotech.co.za users away).
         },
       });
       if (error) throw error;
