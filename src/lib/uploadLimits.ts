@@ -69,3 +69,36 @@ export function countByKind(
   }
   return { request, pop };
 }
+
+/**
+ * Validate a multi-file POP selection before any upload starts.
+ * Rejects the whole selection when existing + selected would exceed the cap
+ * (avoids silently uploading the first N files).
+ */
+export function validatePopSelection(opts: {
+  selectedCount: number;
+  existingPopCount: number;
+  maxPop?: number;
+}): { ok: true } | { ok: false; error: string } {
+  const max = opts.maxPop ?? MAX_POP_ATTACHMENTS;
+  if (opts.selectedCount <= 0) {
+    return { ok: false, error: "Select at least one Proof of Payment file" };
+  }
+  if (opts.existingPopCount >= max) {
+    return {
+      ok: false,
+      error: `At most ${max} Proof of Payment files are allowed`,
+    };
+  }
+  if (opts.existingPopCount + opts.selectedCount > max) {
+    const remaining = Math.max(0, max - opts.existingPopCount);
+    return {
+      ok: false,
+      error:
+        remaining === 0
+          ? `At most ${max} Proof of Payment files are allowed`
+          : `You selected ${opts.selectedCount} files but only ${remaining} more Proof of Payment ${remaining === 1 ? "file is" : "files are"} allowed (max ${max}).`,
+    };
+  }
+  return { ok: true };
+}

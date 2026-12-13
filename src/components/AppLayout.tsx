@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/auth/useAuth";
 import { ROLE_LABELS, type AppRole } from "@/lib/types";
 
@@ -19,9 +19,11 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const fromGekkoflow = new URLSearchParams(location.search).get("from") === "gekkoflow";
+  const [navOpen, setNavOpen] = useState(false);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
+    setNavOpen(false);
   }, [location.pathname]);
 
   const links = useMemo(() => {
@@ -32,51 +34,75 @@ export function AppLayout() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand-block">
-          <img
-            className="brand-logo"
-            src="/kruispad-logo.png"
-            alt="Kruispad Hazeldean Gemeente"
-            width={52}
-            height={52}
-          />
-          <div>
-            <div className="brand">Kruispad</div>
-            <div className="brand-sub">Payment Requests</div>
+      <aside className={`sidebar${navOpen ? " is-open" : ""}`}>
+        <div className="sidebar-top">
+          <div className="brand-block">
+            <img
+              className="brand-logo"
+              src="/kruispad-logo.png"
+              alt="Kruispad Hazeldean Gemeente"
+              width={52}
+              height={52}
+            />
+            <div>
+              <div className="brand">Kruispad</div>
+              <div className="brand-sub">Payment Requests</div>
+            </div>
           </div>
-        </div>
-        <nav style={{ display: "flex", flexDirection: "column", gap: "0.35rem", flex: 1 }}>
-          {links.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
-              end={item.to === "/"}
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-        <div style={{ fontSize: "0.9rem", color: "color-mix(in srgb, var(--kp-secondary) 70%, #ffffff)" }}>
-          <div style={{ fontWeight: 700, color: "#ffffff" }}>{profile?.full_name || user?.email}</div>
-          <div>{profile ? ROLE_LABELS[profile.role] : "…"}</div>
-          {fromGekkoflow && (
-            <a
-              href="https://gekkoflow.com"
-              style={{ display: "inline-block", marginTop: "0.75rem", color: "#ffffff", fontWeight: 700 }}
-            >
-              ← Back to GekkoFlow
-            </a>
-          )}
           <button
             type="button"
-            className="btn btn-ghost"
-            style={{ marginTop: "0.85rem", color: "#ffffff", borderColor: "rgba(255,255,255,0.35)" }}
-            onClick={() => void signOut().then(() => navigate("/login"))}
+            className="nav-toggle"
+            aria-expanded={navOpen}
+            aria-controls="app-nav"
+            onClick={() => setNavOpen((open) => !open)}
           >
-            Sign out
+            {navOpen ? "Close" : "Menu"}
           </button>
+        </div>
+        <div id="app-nav" className="sidebar-collapse">
+          <nav className="sidebar-nav">
+            {links.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
+                end={item.to === "/"}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="sidebar-footer">
+            <div style={{ fontWeight: 700, color: "#ffffff" }}>
+              {profile?.full_name || user?.email}
+            </div>
+            <div>{profile ? ROLE_LABELS[profile.role] : "…"}</div>
+            {fromGekkoflow && (
+              <a
+                href="https://gekkoflow.com"
+                style={{
+                  display: "inline-block",
+                  marginTop: "0.75rem",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                }}
+              >
+                ← Back to GekkoFlow
+              </a>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{
+                marginTop: "0.85rem",
+                color: "#ffffff",
+                borderColor: "rgba(255,255,255,0.35)",
+              }}
+              onClick={() => void signOut().then(() => navigate("/login"))}
+            >
+              Sign out
+            </button>
+          </div>
         </div>
       </aside>
       <main className="main">

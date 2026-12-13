@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
+import {
+  actionLinkStatusCopy,
+  resolveActionLinkStatus,
+  type ActionLinkStatus,
+} from "@/lib/actionLinkStatus";
 import { actionButtonLabel, actionRequiresReason, isEmailAction } from "@/lib/emailActions";
 import { formatZar } from "@/lib/format";
 import { API } from "@/lib/paths";
 import {
   MAX_POP_ATTACHMENTS,
   MAX_UPLOAD_BYTES,
+  validatePopSelection,
   validateUploadFile,
 } from "@/lib/uploadLimits";
 import { PAYMENT_TYPE_LABELS, type PaymentType } from "@/lib/types";
@@ -19,6 +25,9 @@ type Preview = {
   maxPopAttachments?: number;
   expiresAt: string;
   usedAt: string | null;
+  linkStatus?: ActionLinkStatus;
+  linkStatusTitle?: string;
+  linkStatusBody?: string;
   recipientName: string;
   request: {
     id: string;
@@ -36,6 +45,27 @@ type Preview = {
     attachment_kind?: string;
   }[];
 };
+
+function terminalFromPreview(preview: Preview): {
+  status: ActionLinkStatus;
+  title: string;
+  body: string;
+} {
+  const status =
+    preview.linkStatus ??
+    resolveActionLinkStatus({
+      usedAt: preview.usedAt,
+      expiresAt: preview.expiresAt,
+      action: preview.action,
+      requestStatus: preview.request.status,
+    });
+  const copy = actionLinkStatusCopy(status);
+  return {
+    status,
+    title: preview.linkStatusTitle ?? copy.title,
+    body: preview.linkStatusBody ?? copy.body,
+  };
+}
 
 export function ActionPage() {
   const { token = "" } = useParams();
@@ -63,6 +93,13 @@ export function ActionPage() {
   }, [token, loadPreview]);
 
   async function uploadPopFiles(files: File[]): Promise<number> {
+    const selection = validatePopSelection({
+      selectedCount: files.length,
+      existingPopCount: popUploaded,
+      maxPop: preview?.maxPopAttachments ?? MAX_POP_ATTACHMENTS,
+    });
+    if (!selection.ok) throw new Error(selection.error);
+
     let uploaded = popUploaded;
     for (const file of files) {
       const check = validateUploadFile({
@@ -164,8 +201,11 @@ export function ActionPage() {
       <div className="login-hero">
         <div className="login-card">
           <h1>Kruispad</h1>
-          <p style={{ color: "var(--kp-danger)", fontWeight: 700 }}>{error}</p>
-          <p>This link may be expired, already used, or invalid.</p>
+          <p style={{ color: "var(--kp-danger)", fontWeight: 700 }}>This link is invalid</p>
+          <p>It may be expired, revoked, or mistyped. Request a fresh email link or sign in.</p>
+          <Link className="btn btn-secondary" to="/login">
+            Magic link sign-in
+          </Link>
         </div>
       </div>
     );
@@ -179,8 +219,7 @@ export function ActionPage() {
     );
   }
 
-  const expired = new Date(preview.expiresAt).getTime() <= Date.now();
-  const unusable = Boolean(preview.usedAt) || expired;
+  const terminal = terminalFromPreview(preview);
   const label = isEmailAction(preview.action)
     ? actionButtonLabel(preview.action)
     : preview.action;
@@ -188,6 +227,30 @@ export function ActionPage() {
   const needsPop = Boolean(preview.requiresPop);
   const requestAttachments = preview.attachments.filter((a) => a.attachment_kind !== "pop");
   const popAttachments = preview.attachments.filter((a) => a.attachment_kind === "pop");
+  const unusable = terminal.status !== "usable";
+
+  if (unusable && !done) {
+    return (
+      <div className="login-hero">
+        <div className="login-card rise" style={{ width: "min(560px, 100%)" }}>
+          <h1>Kruispad</h1>
+          <div className="panel" role="status">
+            <p style={{ fontWeight: 700, marginTop: 0, color: "var(--kp-danger)" }}>
+              {terminal.title}
+            </p>
+            <p>{terminal.body}</p>
+            <p style={{ fontSize: "0.9rem", color: "var(--kp-ink)" }}>
+              {preview.request.beneficiary_name} · {PAYMENT_TYPE_LABELS[preview.request.payment_type]}{" "}
+              · {formatZar(Number(preview.request.amount))}
+            </p>
+            <Link className="btn btn-secondary" to="/login">
+              Magic link sign-in (optional)
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="login-hero">
@@ -253,14 +316,9 @@ export function ActionPage() {
                   </ul>
                 </>
               )}
-              {unusable && (
-                <p style={{ color: "var(--kp-danger)", fontWeight: 700 }}>
-                  {preview.usedAt ? "This link was already used." : "This link has expired."}
-                </p>
-              )}
             </div>
 
-            {needsPop && !unusable && (
+            {needsPop && (
               <div className="field">
                 <label htmlFor="pop">
                   Proof of Payment (required) — PDF, JPG, PNG · max{" "}
@@ -272,7 +330,21 @@ export function ActionPage() {
                   type="file"
                   accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                   multiple
-                  onChange={(e) => setPopFiles(Array.from(e.target.files ?? []))}
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    const check = validatePopSelection({
+                      selectedCount: files.length,
+                      existingPopCount: popUploaded,
+                      maxPop: preview.maxPopAttachments ?? MAX_POP_ATTACHMENTS,
+                    });
+                    if (!check.ok) {
+                      toast.error(check.error);
+                      setPopFiles([]);
+                      e.target.value = "";
+                      return;
+                    }
+                    setPopFiles(files);
+                  }}
                 />
                 {popFiles.length > 0 && (
                   <p style={{ fontSize: "0.9rem" }}>
@@ -282,7 +354,7 @@ export function ActionPage() {
               </div>
             )}
 
-            {needsReason && !unusable && (
+            {needsReason && (
               <div className="field">
                 <label htmlFor="reason">Decline reason</label>
                 <textarea
@@ -294,12 +366,7 @@ export function ActionPage() {
               </div>
             )}
 
-            <button
-              className="btn btn-primary"
-              type="submit"
-              disabled={busy || unusable}
-              style={{ width: "100%" }}
-            >
+            <button className="btn btn-primary" type="submit" disabled={busy} style={{ width: "100%" }}>
               {busy ? "Working…" : label}
             </button>
           </form>
