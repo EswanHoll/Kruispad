@@ -114,7 +114,7 @@ export async function submitRegistrationRequest(
     full_name: input.fullName,
     note: input.note,
     status: "pending",
-    requested_role: "viewer",
+    requested_role: "requestor",
   });
 
   if (insertError) {

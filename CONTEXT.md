@@ -45,12 +45,12 @@ An Admin's record that lets one email address get a profile with one Role.
 _Avoid_: Registration, onboarding
 
 **Registration Request**:
-A person's own request for access, which an Admin approves or declines and assigns a Role.
-_Avoid_: Signup
+A person's own request for access, which an Admin approves or declines and assigns a Role. Until approved, a signed-in registrant sees only a pending-onboarding landing page and has zero access to payment data.
+_Avoid_: Signup, Viewer (retired)
 
-**Viewer**:
-A read-only Role that sees request amounts and status only: no attachments, Proof of Payment or Audit Trail.
-_Avoid_: Guest, Observer
+**Pending Onboarding**:
+The only screen a self-registered person may see before Admin approval: explains the app, that approval is pending, and to check in with the Kruispad Admin or church office. No payment requests, amounts, attachments, Proof of Payment or Audit Trail.
+_Avoid_: Viewer dashboard, guest mode
 
 **Audit Trail**:
 The permanent record of every step on a Payment Request: who, what, when, channel and reason.
@@ -71,8 +71,10 @@ _Avoid_: Document Printed
 - Any decline, or any resubmit after a decline, resets both Approval Lanes. Earlier approvals stay in the Audit Trail.
 - Both Approvers are always required. There is no delegate, override or skip.
 - Admin never approves, declines or pays.
-- Each Role has exactly one holder, except Requestor (many) and Admin.
+- Each Role has exactly one holder, except Requestor (many) and Admin. Active roles are Requestor, Approver 1, Approver 2, Finance and Admin only — Viewer is retired.
+- Reassigning Approver 1, Approver 2 or Finance demotes the previous holder to Requestor.
 - A person who holds Approver 1, Approver 2 or Finance cannot also be Requestor. Only Admin may combine Requestor and filing.
+- Self-registration stays; unapproved accounts have zero data access (pending-onboarding landing only).
 - Proof of Payment is required before a request can be marked Paid, and Paid is one-way.
 - Finance acts through an Action Link that opens a page with a file upload for POP. Other roles act through Action Links without login.
 - Cancelled is a final state: a Requestor may cancel while Drafted or Submitted, and Admin before Paid.

@@ -1,6 +1,6 @@
 /**
  * CT-14 — End-to-end workflow integration suite with synthetic sample data.
- * Mirrors SQL RPCs / upload limits / reminders / viewer scope without hitting Supabase.
+ * Mirrors SQL RPCs / upload limits / reminders / pending-onboarding gates without hitting Supabase.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -21,11 +21,10 @@ import {
   selectStuckRequests,
 } from "../src/lib/reminders";
 import {
-  isViewer,
-  redactRequestForRole,
-  viewerMaySeeAttachments,
-  viewerMaySeeAudit,
-} from "../src/lib/viewerScope";
+  ACTIVE_APP_ROLES,
+  isActiveAppRole,
+  resolveUnauthedSessionState,
+} from "../src/lib/pendingOnboarding";
 import type { AuditEvent, PaymentRequest, RequestAttachment } from "../src/lib/types";
 import { isTokenUsable } from "../src/lib/emailActions";
 
@@ -312,16 +311,19 @@ describe("E2E workflow suite (CT-14)", () => {
     expect(cancelled.toStatus).toBe("cancelled");
   });
 
-  it("Viewer sees amounts & status only; no attachments/audit; unapproved registration has zero access", () => {
-    const full = draft({ status: "paid", amount: 777 });
-    const summary = redactRequestForRole(full, "viewer");
-    expect(isViewer("viewer")).toBe(true);
-    expect(summary).not.toHaveProperty("description");
-    expect(summary).not.toHaveProperty("requestor_id");
-    expect(viewerMaySeeAttachments("viewer")).toBe(false);
-    expect(viewerMaySeeAudit("viewer")).toBe(false);
-    // Unapproved self-registration: no profile / inactive → treated as zero access by auth gate.
-    expect(viewerMaySeeAttachments("viewer")).toBe(false);
+  it("Pending self-registration landing only; viewer role retired; zero data access until approved", () => {
+    expect(ACTIVE_APP_ROLES).not.toContain("viewer" as never);
+    expect(isActiveAppRole("requestor")).toBe(true);
+    expect(isActiveAppRole("viewer")).toBe(false);
+    expect(
+      resolveUnauthedSessionState({ hasProfile: false, hasPendingRegistration: true }),
+    ).toEqual({ kind: "pending_registration" });
+    expect(
+      resolveUnauthedSessionState({ hasProfile: false, hasPendingRegistration: false }),
+    ).toEqual({ kind: "no_invite" });
+    expect(
+      resolveUnauthedSessionState({ hasProfile: true, hasPendingRegistration: true }),
+    ).toBeNull();
   });
 
   it("Action Link single-use + expiry model", () => {

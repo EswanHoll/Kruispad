@@ -31,10 +31,12 @@ export function appBaseUrlEnv(): string | undefined {
 
 /**
  * SendGrid From address.
- * Prefer project-scoped BWS name; keep host unsuffixed `SENDGRID_FROM_EMAIL` during migration.
+ * Prefer ADR-0006 v2 noreply name first so Shield Bot can rename/sync without downtime;
+ * then `SENDGRID_FROM__KRUISPAD`, legacy `__PROJ_KRUISPAD`, then host unsuffixed.
  */
 export function sendgridFromEnv(): string | undefined {
   return env(
+    "SENDGRID_FROM__KRUISPAD_NOREPLY",
     "SENDGRID_FROM__KRUISPAD",
     "SENDGRID_FROM__PROJ_KRUISPAD",
     "SENDGRID_FROM_EMAIL",

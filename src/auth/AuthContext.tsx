@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Session, User } from "@supabase/supabase-js";
-import { fetchProfile } from "@/lib/api";
+import { fetchPendingRegistration, fetchProfile } from "@/lib/api";
 import { supabase, supabaseConfigured } from "@/lib/supabase";
 import type { Profile } from "@/lib/types";
 
@@ -16,6 +16,8 @@ export type AuthState = {
   session: Session | null;
   user: User | null;
   profile: Profile | null;
+  /** True when signed in with no profile but a pending self-registration exists. */
+  pendingOnboarding: boolean;
   configured: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -30,14 +32,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [pendingOnboarding, setPendingOnboarding] = useState(false);
 
   const loadProfile = useCallback(async (user: User | null) => {
     if (!user) {
       setProfile(null);
+      setPendingOnboarding(false);
       return;
     }
     const p = await fetchProfile(user.id);
     setProfile(p);
+    if (p) {
+      setPendingOnboarding(false);
+      return;
+    }
+    const email = user.email?.trim().toLowerCase() ?? "";
+    if (!email) {
+      setPendingOnboarding(false);
+      return;
+    }
+    try {
+      const pending = await fetchPendingRegistration(email);
+      setPendingOnboarding(Boolean(pending));
+    } catch {
+      setPendingOnboarding(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -75,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       user: session?.user ?? null,
       profile,
+      pendingOnboarding,
       configured: supabaseConfigured,
       signIn: async (email, password) => {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -88,7 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await loadProfile(session?.user ?? null);
       },
     }),
-    [loading, session, profile, loadProfile],
+    [loading, session, profile, pendingOnboarding, loadProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

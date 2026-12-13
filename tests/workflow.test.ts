@@ -70,7 +70,7 @@ describe("workflow transitions (CT-9 / CT-10)", () => {
   });
 
   it("enforces role exclusivity: exclusive roles cannot submit", () => {
-    for (const role of ["approver_1", "approver_2", "finance", "viewer"] as const) {
+    for (const role of ["approver_1", "approver_2", "finance"] as const) {
       expect(canActAsRequestor(role)).toBe(false);
       expect(() =>
         applyTransition({

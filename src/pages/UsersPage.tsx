@@ -32,7 +32,7 @@ export function UsersPage() {
     setApproveRoles((prev) => {
       const next: Record<string, AppRole> = {};
       for (const row of registrations) {
-        next[row.id] = prev[row.id] ?? "viewer";
+        next[row.id] = prev[row.id] ?? "requestor";
       }
       return next;
     });
@@ -48,7 +48,7 @@ export function UsersPage() {
       setRows((prev) => prev.map((p) => (p.id === userId ? updated : p)));
       toast.success(
         next === "approver_1" || next === "approver_2" || next === "finance"
-          ? "Role updated (previous exclusive holder demoted to View-only)"
+          ? "Role updated (previous exclusive holder demoted to Requestor)"
           : "Role updated",
       );
       await reload();
@@ -81,7 +81,7 @@ export function UsersPage() {
   async function onDecide(id: string, action: "approve" | "decline") {
     setDecisionBusy(id);
     try {
-      const chosenRole = approveRoles[id] ?? "viewer";
+      const chosenRole = approveRoles[id] ?? "requestor";
       const result = await decideRegistration(id, action, chosenRole);
       if (result.action === "approve") {
         toast.success(
@@ -105,9 +105,10 @@ export function UsersPage() {
       <h1 style={{ marginTop: 0 }}>Users</h1>
       <p>
         Two onboarding paths: <strong>invite now</strong> (set-password email immediately), or
-        approve a <strong>self-registration</strong> request (default role: View-only). Open
-        sign-up stays off until an admin approves. Approver 1, Approver 2, and Finance each allow
-        one active holder — reassigning demotes the previous holder to View-only and writes the
+        approve a <strong>self-registration</strong> request (default role: Requestor). Open
+        sign-up stays off until an admin approves. Pending registrants who sign in see only an
+        onboarding landing page — zero payment data. Approver 1, Approver 2, and Finance each allow
+        one active holder — reassigning demotes the previous holder to Requestor and writes the
         Audit Trail. Do not seed real emails in git.
       </p>
 
@@ -138,7 +139,7 @@ export function UsersPage() {
                     <td>
                       <select
                         aria-label={`Role for ${row.email}`}
-                        value={approveRoles[row.id] ?? "viewer"}
+                        value={approveRoles[row.id] ?? "requestor"}
                         disabled={decisionBusy === row.id}
                         onChange={(e) =>
                           setApproveRoles((prev) => ({

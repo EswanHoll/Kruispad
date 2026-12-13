@@ -95,7 +95,7 @@ export default function App() {
             <Route
               path="/all-requests"
               element={
-                <RequireAuth roles={["admin", "viewer"]}>
+                <RequireAuth roles={["admin"]}>
                   <AllRequestsPage />
                 </RequireAuth>
               }
