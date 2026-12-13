@@ -259,9 +259,13 @@ select {
   background: #ffe8cc;
   color: #7a4a00;
 }
-.badge-document_printed {
+.badge-filed {
   background: #e4e4f8;
   color: #2d2d6b;
+}
+.badge-cancelled {
+  background: #f0e0e0;
+  color: #6b2d2d;
 }
 
 .table {

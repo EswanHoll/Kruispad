@@ -118,10 +118,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Fan-out next notifications (same as in-app transitions).
     const result = data as { id: string; status: string };
-    const notifyAction =
-      peekRow.action === "fred_approve" || peekRow.action === "anton_approve"
-        ? peekRow.action
-        : peekRow.action;
+    const notifyAction = peekRow.action;
 
     const notifyHeaders: Record<string, string> = {
       "Content-Type": "application/json",

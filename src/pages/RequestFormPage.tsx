@@ -108,7 +108,7 @@ export function RequestFormPage() {
   }
 
   async function onSubmit() {
-    if (!window.confirm("Submit this request for parallel approval by Fred and Anton?")) return;
+    if (!window.confirm("Submit this request for approval by Approver 1 and Approver 2?")) return;
     setBusy(true);
     try {
       const savedId = await ensureSaved();

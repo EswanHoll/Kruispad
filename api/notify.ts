@@ -102,12 +102,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
-  const [{ data: initiator }, { data: roleProfiles }, { data: attachments }] = await Promise.all([
-    supabase.from("profiles").select("*").eq("id", request.initiator_id).maybeSingle(),
+  const [{ data: requestor }, { data: roleProfiles }, { data: attachments }] = await Promise.all([
+    supabase.from("profiles").select("*").eq("id", request.requestor_id).maybeSingle(),
     supabase
       .from("profiles")
       .select("*")
-      .in("role", ["approver_fred", "approver_anton", "finance", "admin"]),
+      .in("role", ["approver_1", "approver_2", "finance", "admin"]),
     supabase.from("request_attachments").select("storage_path,file_name").eq("request_id", request.id),
   ]);
 
@@ -179,19 +179,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (action === "submit") {
     await actionMail(
-      byRole("approver_fred"),
-      ["fred_approve", "fred_decline"],
+      byRole("approver_1"),
+      ["approver_1_approve", "approver_1_decline"],
       `${subjectBase} — awaiting your approval`,
       "A payment request was submitted. Use the buttons below (no login).",
     );
     await actionMail(
-      byRole("approver_anton"),
-      ["anton_approve", "anton_decline"],
+      byRole("approver_2"),
+      ["approver_2_approve", "approver_2_decline"],
       `${subjectBase} — awaiting your approval`,
       "A payment request was submitted. Use the buttons below (no login).",
     );
   } else if (
-    (action === "fred_approve" || action === "anton_approve") &&
+    (action === "approver_1_approve" || action === "approver_2_approve") &&
     request.status === "fully_approved"
   ) {
     await actionMail(
@@ -200,10 +200,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       `${subjectBase} — fully approved, ready to pay`,
       "Both approvers approved. Mark paid or decline with a reason (no login).",
     );
-  } else if (action === "fred_approve" || action === "anton_approve") {
-    if (initiator?.email) {
+  } else if (action === "approver_1_approve" || action === "approver_2_approve") {
+    if (requestor?.email) {
       messages.push({
-        to: [initiator.email],
+        to: [requestor.email],
         subject: `${subjectBase} — partial approval`,
         text: `One approver has approved. Awaiting the second approval.\n\n${plainSummary}`,
         html: buildHtmlEmail({
@@ -215,13 +215,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
   } else if (
-    action === "fred_decline" ||
-    action === "anton_decline" ||
+    action === "approver_1_decline" ||
+    action === "approver_2_decline" ||
     action === "finance_decline"
   ) {
-    if (initiator?.email) {
+    if (requestor?.email) {
       messages.push({
-        to: [initiator.email],
+        to: [requestor.email],
         subject: `${subjectBase} — declined (returned to Drafted)`,
         text: `Your request was declined and returned to Drafted. Sign in with a magic link to revise.\n\n${plainSummary}\n\nMagic link sign-in: ${base}/login`,
         html: buildHtmlEmail({
@@ -236,32 +236,46 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const admins = byRole("admin");
     await actionMail(
       admins,
-      ["print_document"],
-      `${subjectBase} — paid, ready to print`,
-      "Payment executed. Mark the document printed/filed (no login).",
+      ["file_document"],
+      `${subjectBase} — paid, ready to file`,
+      "Payment executed. Mark the document filed (no login).",
     );
-    if (initiator?.email) {
+    if (requestor?.email) {
       messages.push({
-        to: [initiator.email],
+        to: [requestor.email],
         subject: `${subjectBase} — paid`,
-        text: `Payment was executed. Pending document print/file.\n\n${plainSummary}`,
+        text: `Payment was executed. Pending filing.\n\n${plainSummary}`,
         html: buildHtmlEmail({
           title: `${subjectBase} — paid`,
-          intro: "Payment was executed. Pending document print/file.",
+          intro: "Payment was executed. Pending filing.",
           summaryHtml: htmlSummary,
           buttons: [{ label: "Open request", url: appLink }],
         }),
       });
     }
-  } else if (action === "print_document") {
-    if (initiator?.email) {
+  } else if (action === "file_document") {
+    if (requestor?.email) {
       messages.push({
-        to: [initiator.email],
-        subject: `${subjectBase} — document printed`,
-        text: `Document printed/filed. Workflow complete.\n\n${plainSummary}`,
+        to: [requestor.email],
+        subject: `${subjectBase} — filed`,
+        text: `Document filed. Workflow complete.\n\n${plainSummary}`,
         html: buildHtmlEmail({
-          title: `${subjectBase} — document printed`,
-          intro: "Document printed/filed. Workflow complete.",
+          title: `${subjectBase} — filed`,
+          intro: "Document filed. Workflow complete.",
+          summaryHtml: htmlSummary,
+          buttons: [{ label: "Open request", url: appLink }],
+        }),
+      });
+    }
+  } else if (action === "cancel_request") {
+    if (requestor?.email) {
+      messages.push({
+        to: [requestor.email],
+        subject: `${subjectBase} — cancelled`,
+        text: `This payment request was cancelled.\n\n${plainSummary}`,
+        html: buildHtmlEmail({
+          title: `${subjectBase} — cancelled`,
+          intro: "This payment request was cancelled.",
           summaryHtml: htmlSummary,
           buttons: [{ label: "Open request", url: appLink }],
         }),
