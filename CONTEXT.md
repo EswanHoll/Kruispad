@@ -45,11 +45,11 @@ An Admin's record that lets one email address get a profile with one Role.
 _Avoid_: Registration, onboarding
 
 **Registration Request**:
-A person's own request for access, which an Admin approves or declines and assigns a Role. Added in PR 15; whether it stays is open (CT-8).
+A person's own request for access, which an Admin approves or declines and assigns a Role.
 _Avoid_: Signup
 
 **Viewer**:
-A read-only Role added in PR 15. Its scope is open (CT-8).
+A read-only Role that sees request amounts and status only: no attachments, Proof of Payment or Audit Trail.
 _Avoid_: Guest, Observer
 
 **Audit Trail**:
