@@ -24,7 +24,9 @@ export function LoginPage() {
   const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? "/";
   const authError = (location.state as { authError?: string } | null)?.authError;
 
+  // Approved profile → app. Pending / no-invite sessions go through RequireAuth at `/`.
   if (session && profile) return <Navigate to={from === "/login" ? "/" : from} replace />;
+  if (session && !profile) return <Navigate to="/" replace />;
 
   async function onPasswordSubmit(e: FormEvent) {
     e.preventDefault();

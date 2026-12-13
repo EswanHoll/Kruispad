@@ -24,8 +24,8 @@ Digitise Kruispad expense submission, **parallel dual approval** (Fred Louw + An
 | Frontend | React 19 + Vite + TypeScript + Tailwind | `base` / `basename` = `/` (empty basename) |
 | Auth / DB / Storage | **Dedicated Supabase `Kruispad-DB`** | Schema **`kruispad`** remains; dual-read `SUPABASE_*__KRUISPAD` → `__SHARED` during cutover |
 | State machine | `kruispad` RPCs (`SECURITY DEFINER`) + `audit_events` | Concurrent dual approval under row lock |
-| Email actions | SendGrid + `/action/:token` | `SENDGRID_API_KEY__GEKKOTECH` / `SENDGRID_FROM__KRUISPAD` (dual-read host unsuffixed); single-use tokens; no HTML forms in email |
-| Auth UX | Email+password, magic link (`shouldCreateUser: false`), Google OAuth | Invite-only profiles; admin invite provisions Auth user + set-password email; OAuth domains `@kruispadhazeldean.co.za` + `@gekkotech.co.za`; approvers/finance/admin act via email links |
+| Email actions | SendGrid + `/action/:token` | `SENDGRID_API_KEY__GEKKOTECH` / `SENDGRID_FROM__KRUISPAD_NOREPLY` (dual-read `SENDGRID_FROM__KRUISPAD` / host unsuffixed); single-use tokens; no HTML forms in email |
+| Auth UX | Email+password, magic link (`shouldCreateUser: false`), Google OAuth | Invite-only profiles; admin invite provisions Auth user + set-password email; self-registration pending = landing page only; OAuth domains `@kruispadhazeldean.co.za` + `@gekkotech.co.za`; approvers/finance/admin act via email links |
 | Secrets | Bitwarden (`bws`) | `SUPABASE_*__KRUISPAD` + SendGrid + `APP_BASE_URL__KRUISPAD` + notify secret (ADR-0006 dual-read) |
 
 Decision records: [ADR-0005](adr/0005-dedicated-projects.md) (host + data plane), [ADR-0002](adr/0002-parallel-approval-state-machine.md), [ADR-0003](adr/0003-email-action-links-and-shared-schema.md) (email links + schema name; shared-project portion superseded), [ADR-0001](adr/0001-stack-and-host.md) (hosting superseded). Historical mount: [GEKKOFLOW_HOSTING.md](GEKKOFLOW_HOSTING.md).
@@ -70,8 +70,9 @@ flowchart LR
 | `approver_1` | Approval queue — Approver 1 approve/decline (one active holder) |
 | `approver_2` | Approval queue — Approver 2 approve/decline (one active holder) |
 | `finance` | Payment queue — pay / decline with reason (one active holder; cannot act as requestor) |
-| `viewer` | All-requests summary only (amounts & status); no attachments, signed URLs, or audit |
 | `admin` | Act as requestor on own drafts; filing queue; cancel pre-Paid; admin notes; users; view all. **Cannot** approve, decline, or pay |
+
+`viewer` is retired (Postgres enum value may remain unused). Pending self-registration: signed-in users without an approved profile see only the pending-onboarding landing page — zero RLS access to requests, attachments, POP, or audit.
 
 Macro statuses: `drafted` → `submitted` → `fully_approved` → `paid` → `filed`. Final `cancelled` from drafted/submitted (requestor) or any pre-Paid (admin). Decline/resubmit resets both approval lanes. Paid is one-way (only → filed or admin note).
 

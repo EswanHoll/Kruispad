@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/auth/useAuth";
 import type { AppRole } from "@/lib/types";
+import { PendingOnboardingPage } from "@/pages/PendingOnboardingPage";
 
 export function RequireAuth({
   children,
@@ -10,7 +11,7 @@ export function RequireAuth({
   children: ReactNode;
   roles?: AppRole[];
 }) {
-  const { loading, session, profile, configured, signOut } = useAuth();
+  const { loading, session, profile, pendingOnboarding, configured, signOut } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -34,13 +35,28 @@ export function RequireAuth({
   }
 
   if (!profile) {
+    if (pendingOnboarding) {
+      return <PendingOnboardingPage />;
+    }
     return (
       <div className="panel">
         <h2>No invite for this account</h2>
         <p>
           You signed in, but there is no Kruispad profile for this email. Ask an admin to invite you,
-          then try again.
+          or submit a registration request, then try again.
         </p>
+        <button className="btn btn-secondary" type="button" onClick={() => void signOut()}>
+          Sign out
+        </button>
+      </div>
+    );
+  }
+
+  if (!profile.is_active) {
+    return (
+      <div className="panel">
+        <h2>Account inactive</h2>
+        <p>Your Kruispad account is inactive. Check in with the Kruispad Admin or church office.</p>
         <button className="btn btn-secondary" type="button" onClick={() => void signOut()}>
           Sign out
         </button>

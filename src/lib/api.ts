@@ -5,7 +5,6 @@ import type {
   AuditEvent,
   PaymentRequest,
   PaymentRequestInput,
-  PaymentRequestSummary,
   PaymentType,
   Profile,
   RegistrationRequest,
@@ -17,11 +16,6 @@ import {
   type AttachmentKind,
   validateUploadFile,
 } from "./uploadLimits";
-import {
-  redactRequestForRole,
-  viewerMaySeeAttachments,
-  viewerMaySeeAudit,
-} from "./viewerScope";
 
 export async function fetchProfile(userId: string): Promise<Profile | null> {
   const { data, error } = await supabase
@@ -31,6 +25,22 @@ export async function fetchProfile(userId: string): Promise<Profile | null> {
     .maybeSingle();
   if (error) throw error;
   return data as Profile | null;
+}
+
+/** Own pending self-registration row (RLS: email match + status pending). */
+export async function fetchPendingRegistration(
+  email: string,
+): Promise<Pick<RegistrationRequest, "id" | "email" | "status" | "created_at"> | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+  const { data, error } = await supabase
+    .from("registration_requests")
+    .select("id,email,status,created_at")
+    .eq("status", "pending")
+    .ilike("email", normalized)
+    .maybeSingle();
+  if (error) throw error;
+  return data as Pick<RegistrationRequest, "id" | "email" | "status" | "created_at"> | null;
 }
 
 export async function listProfiles(): Promise<Profile[]> {
@@ -157,7 +167,7 @@ export type RegistrationDecisionResult =
 export async function decideRegistration(
   id: string,
   action: "approve" | "decline",
-  role: AppRole = "viewer",
+  role: AppRole = "requestor",
 ): Promise<RegistrationDecisionResult> {
   const token = await adminBearerToken();
   const res = await fetch(API.registrations, {
@@ -225,30 +235,16 @@ export async function listByStatus(status: PaymentRequest["status"]): Promise<Pa
   return (data ?? []) as PaymentRequest[];
 }
 
-export async function listAllRequests(
-  role?: AppRole,
-): Promise<PaymentRequest[] | PaymentRequestSummary[]> {
+export async function listAllRequests(): Promise<PaymentRequest[]> {
   const { data, error } = await supabase
     .from("payment_requests")
     .select("*")
     .order("updated_at", { ascending: false });
   if (error) throw error;
-  const rows = (data ?? []) as PaymentRequest[];
-  if (role === "viewer") {
-    return rows.map((row) => redactRequestForRole(row, "viewer") as PaymentRequestSummary);
-  }
-  return rows;
+  return (data ?? []) as PaymentRequest[];
 }
 
-export async function getRequest(id: string): Promise<PaymentRequest | null>;
-export async function getRequest(
-  id: string,
-  role: AppRole,
-): Promise<PaymentRequest | PaymentRequestSummary | null>;
-export async function getRequest(
-  id: string,
-  role?: AppRole,
-): Promise<PaymentRequest | PaymentRequestSummary | null> {
+export async function getRequest(id: string): Promise<PaymentRequest | null> {
   const { data, error } = await supabase
     .from("payment_requests")
     .select("*")
@@ -256,16 +252,10 @@ export async function getRequest(
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const row = data as PaymentRequest;
-  if (role) return redactRequestForRole(row, role);
-  return row;
+  return data as PaymentRequest;
 }
 
-export async function listAttachments(
-  requestId: string,
-  role?: AppRole,
-): Promise<RequestAttachment[]> {
-  if (role && !viewerMaySeeAttachments(role)) return [];
+export async function listAttachments(requestId: string): Promise<RequestAttachment[]> {
   const { data, error } = await supabase
     .from("request_attachments")
     .select("*")
@@ -275,8 +265,7 @@ export async function listAttachments(
   return (data ?? []) as RequestAttachment[];
 }
 
-export async function listAudit(requestId: string, role?: AppRole): Promise<AuditEvent[]> {
-  if (role && !viewerMaySeeAudit(role)) return [];
+export async function listAudit(requestId: string): Promise<AuditEvent[]> {
   const { data, error } = await supabase
     .from("audit_events")
     .select("*")
@@ -437,10 +426,7 @@ export async function dashboardStats(
   userId: string,
 ): Promise<DashboardStats> {
   let pendingQuery = supabase.from("payment_requests").select("id", { count: "exact", head: true });
-  if (role === "viewer") {
-    // Viewers have no action queue — show open submitted volume as context only.
-    pendingQuery = pendingQuery.eq("status", "submitted");
-  } else if (role === "requestor") {
+  if (role === "requestor") {
     pendingQuery = pendingQuery.eq("requestor_id", userId).in("status", ["drafted", "submitted"]);
   } else if (role === "approver_1") {
     pendingQuery = pendingQuery.eq("status", "submitted").eq("approver_1_status", "pending");

@@ -103,7 +103,7 @@ export function DashboardPage() {
             Filing queue
           </Link>
         )}
-        {(profile?.role === "viewer" || profile?.role === "admin") && (
+        {profile?.role === "admin" && (
           <Link className="btn btn-secondary" to="/all-requests">
             Browse all requests
           </Link>

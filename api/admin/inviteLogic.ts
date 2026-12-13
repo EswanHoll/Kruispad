@@ -1,7 +1,6 @@
 import type { AdminClient } from "../_supabaseAdmin.js";
 
 export const APP_ROLES = [
-  "viewer",
   "requestor",
   "approver_1",
   "approver_2",

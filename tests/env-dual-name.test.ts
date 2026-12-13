@@ -15,6 +15,7 @@ const TRACKED_KEYS = [
   "APP_BASE_URL__PROJ_KRUISPAD",
   "APP_BASE_URL",
   "VITE_APP_BASE_URL",
+  "SENDGRID_FROM__KRUISPAD_NOREPLY",
   "SENDGRID_FROM__KRUISPAD",
   "SENDGRID_FROM__PROJ_KRUISPAD",
   "SENDGRID_FROM_EMAIL",
@@ -125,20 +126,28 @@ describe("appBaseUrlEnv", () => {
 });
 
 describe("sendgridFromEnv", () => {
-  it("prefers v2 over legacy when both are set", () => {
+  it("prefers noreply rename over SENDGRID_FROM__KRUISPAD when both are set", () => {
+    clearTracked();
+    process.env.SENDGRID_FROM__KRUISPAD_NOREPLY = "noreply@kruispadhazeldean.co.za";
+    process.env.SENDGRID_FROM__KRUISPAD = "v2@gekkoflow.com";
+    process.env.SENDGRID_FROM__PROJ_KRUISPAD = "legacy@gekkoflow.com";
+    expect(sendgridFromEnv()).toBe("noreply@kruispadhazeldean.co.za");
+  });
+
+  it("prefers SENDGRID_FROM__KRUISPAD over legacy when noreply is unset", () => {
     clearTracked();
     process.env.SENDGRID_FROM__KRUISPAD = "v2@gekkoflow.com";
     process.env.SENDGRID_FROM__PROJ_KRUISPAD = "legacy@gekkoflow.com";
     expect(sendgridFromEnv()).toBe("v2@gekkoflow.com");
   });
 
-  it("uses legacy when v2 is unset", () => {
+  it("uses legacy when v2 names are unset", () => {
     clearTracked();
     process.env.SENDGRID_FROM__PROJ_KRUISPAD = "legacy@gekkoflow.com";
     expect(sendgridFromEnv()).toBe("legacy@gekkoflow.com");
   });
 
-  it("uses v2 when legacy is unset", () => {
+  it("uses SENDGRID_FROM__KRUISPAD when legacy is unset", () => {
     clearTracked();
     process.env.SENDGRID_FROM__KRUISPAD = "v2@gekkoflow.com";
     expect(sendgridFromEnv()).toBe("v2@gekkoflow.com");

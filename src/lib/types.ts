@@ -1,5 +1,4 @@
 export type AppRole =
-  | "viewer"
   | "requestor"
   | "approver_1"
   | "approver_2"
@@ -92,19 +91,6 @@ export interface PaymentRequest {
   updated_at: string;
 }
 
-/** Viewer-safe summary — amounts & status only (CT-8). */
-export type PaymentRequestSummary = Pick<
-  PaymentRequest,
-  | "id"
-  | "beneficiary_name"
-  | "payment_type"
-  | "amount"
-  | "status"
-  | "date_requested"
-  | "created_at"
-  | "updated_at"
->;
-
 export type AttachmentKind = "request" | "pop";
 
 export interface RequestAttachment {
@@ -149,7 +135,6 @@ export const STATUS_LABELS: Record<RequestStatus, string> = {
 };
 
 export const ROLE_LABELS: Record<AppRole, string> = {
-  viewer: "View-only",
   requestor: "Requestor",
   approver_1: "Approver 1",
   approver_2: "Approver 2",

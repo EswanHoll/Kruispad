@@ -69,11 +69,13 @@ describe("API paths", () => {
     expect(API.registrations).toBe("/api/admin/registrations");
   });
 
-  it("includes viewer and renamed roles in invite roles", () => {
-    expect(APP_ROLES).toContain("viewer");
+  it("includes active roles only (viewer retired)", () => {
+    expect(APP_ROLES).not.toContain("viewer");
     expect(APP_ROLES).toContain("requestor");
     expect(APP_ROLES).toContain("approver_1");
     expect(APP_ROLES).toContain("approver_2");
+    expect(APP_ROLES).toContain("finance");
+    expect(APP_ROLES).toContain("admin");
     expect(APP_ROLES).not.toContain("initiator");
     expect(APP_ROLES).not.toContain("approver_fred");
   });
@@ -154,27 +156,30 @@ describe("submitRegistrationRequest", () => {
       full_name: "New Person",
       note: "Choir",
       status: "pending",
-      requested_role: "viewer",
+      requested_role: "requestor",
     });
     expect(result).toEqual({ ok: true, status: "pending" });
   });
 });
 
 describe("registration decisions", () => {
-  it("parses approve body and defaults role to viewer", () => {
+  it("parses approve body and defaults role to requestor", () => {
     expect(parseRegistrationDecisionBody({ id: "r1", action: "approve" })).toEqual({
       id: "r1",
       action: "approve",
-      role: "viewer",
+      role: "requestor",
     });
   });
 
-  it("rejects invalid action/role", () => {
+  it("rejects invalid action/role including retired viewer", () => {
     expect(() => parseRegistrationDecisionBody({ id: "r1", action: "maybe" })).toThrow(
       "invalid_action",
     );
     expect(() =>
       parseRegistrationDecisionBody({ id: "r1", action: "approve", role: "superuser" }),
+    ).toThrow("invalid_role");
+    expect(() =>
+      parseRegistrationDecisionBody({ id: "r1", action: "approve", role: "viewer" }),
     ).toThrow("invalid_role");
   });
 
@@ -211,7 +216,7 @@ describe("registration decisions", () => {
     const result = await decideRegistrationRequest(deps, {
       id: "r1",
       action: "decline",
-      role: "viewer",
+      role: "requestor",
     });
     expect(result).toEqual({ ok: true, action: "decline", email: "wait@example.com" });
     expect(deps.recordInvite).not.toHaveBeenCalled();

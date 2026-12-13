@@ -30,7 +30,7 @@ export function parseRegistrationDecisionBody(body: unknown): {
     throw new Error("invalid_action");
   }
 
-  const roleRaw = (raw?.role ?? "viewer").trim();
+  const roleRaw = (raw?.role ?? "requestor").trim();
   if (!APP_ROLES.includes(roleRaw as InviteRole)) {
     throw new Error("invalid_role");
   }

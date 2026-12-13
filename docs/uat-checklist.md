@@ -1,13 +1,13 @@
-# UAT checklist — Kruispad CT-6 Wave 2
+# UAT checklist — Kruispad CT-6 Wave 2 / CT-8 update
 
-**Linear:** [CT-14](https://linear.app/gekkotech/issue/CT-14/kruispad-end-to-end-test-and-uat-with-sample-data-before-dropping-old) · [CT-6](https://linear.app/gekkotech/issue/CT-6/kruispad-align-to-agreed-domain-model-roles-states-pop)  
+**Linear:** [CT-14](https://linear.app/gekkotech/issue/CT-14/kruispad-end-to-end-test-and-uat-with-sample-data-before-dropping-old) · [CT-8](https://linear.app/gekkotech/issue/CT-8/kruispad-decide-viewer-role-and-self-registration-needs-eswan) · [CT-6](https://linear.app/gekkotech/issue/CT-6/kruispad-align-to-agreed-domain-model-roles-states-pop)  
 **Sample data only.** Do not seed real production users or PII into git or fixtures.
 
 ## Guard — do not drop old schema yet
 
 **Do NOT drop the old `kruispad` schema on GekkoFlow-DB until this UAT checklist passes and the operator signs off on CT-14.**
 
-Automated coverage lives in `tests/e2e-workflow.test.ts`, `tests/upload-limits.test.ts`, `tests/reminders.test.ts`, and the Wave 1 workflow/viewer suites. Browser UAT below is the human gate.
+Automated coverage lives in `tests/e2e-workflow.test.ts`, `tests/upload-limits.test.ts`, `tests/reminders.test.ts`, `tests/pending-onboarding.test.ts`, and the Wave 1 workflow suites. Browser UAT below is the human gate.
 
 ## Sample roles (synthetic)
 
@@ -16,9 +16,10 @@ Automated coverage lives in `tests/e2e-workflow.test.ts`, `tests/upload-limits.t
 | Requestor | Create / submit / cancel drafts |
 | Approver 1 / Approver 2 | Action Link approve & decline |
 | Finance | Pay page + POP upload |
-| Admin | File paid requests; stuck list; cancel pre-Paid |
-| Viewer | Amounts & status only |
-| Pending registration | Zero access until approved |
+| Admin | File paid requests; stuck list; cancel pre-Paid; approve registrations |
+| Pending registration | Sign-in shows pending-onboarding landing only; zero payment data |
+
+Do **not** use a Viewer test account — that role is retired.
 
 ## Happy path — Requestor → Filed
 
@@ -43,10 +44,13 @@ Automated coverage lives in `tests/e2e-workflow.test.ts`, `tests/upload-limits.t
 2. Admin cancels a `fully_approved` request.
 3. Confirm neither can cancel after `paid`.
 
-## Viewer + registration
+## Pending self-registration (CT-8 updated)
 
-1. Viewer: list/detail show amounts and status only — no description, attachments, POP, or audit.
-2. Unapproved self-registration: no app data access until Admin approves.
+1. Submit `/register` with a synthetic email. Confirm confirmation copy (no payment data).
+2. Sign in as that user (e.g. Google on an allowed domain) **before** Admin approval → pending-onboarding landing only: app purpose, approval pending, check in with Elsje via clickable `mailto:admin@kruispadhazeldean.co.za`.
+3. Confirm zero access: no dashboard stats, queues, request amounts, attachments, POP, or audit.
+4. Admin approves with an active role (default Requestor) → set-password / invite email; after profile exists, normal role access works.
+5. Invite / approve role dropdowns list Requestor, Approver 1, Approver 2, Finance, Admin only — no Viewer.
 
 ## Reminders + stuck list (CT-12)
 
@@ -62,7 +66,8 @@ Automated coverage lives in `tests/e2e-workflow.test.ts`, `tests/upload-limits.t
 | Happy path to Filed with POP | | |
 | Decline + resubmit + audit | | |
 | Cancel pre-Paid only | | |
-| Viewer / pending registration | | |
+| Pending self-registration landing + zero access | | |
+| No Viewer role in invite/approve UI | | |
 | Upload limits (10 MB / 5 / 3) | | |
 | Reminders idempotent + stuck list | | |
 | Operator approves schema-drop gate | | **Required before dropping GekkoFlow-DB `kruispad`** |

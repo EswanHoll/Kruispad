@@ -15,7 +15,7 @@ Digitises expense submission, **parallel dual approval** (Fred Louw + Anton Prin
 
 React + Vite + TypeScript + Tailwind on the **dedicated Vercel project `kruispad`** (SPA at `/`, APIs at `/api/*`). Data: **dedicated Supabase project `Kruispad-DB`**, schema **`kruispad`** ([ADR-0005](docs/architecture/adr/0005-dedicated-projects.md)). Spec §2.1 Manus/MySQL stack and the former GekkoFlow mount ([ADR-0001](docs/architecture/adr/0001-stack-and-host.md) / [ADR-0003](docs/architecture/adr/0003-email-action-links-and-shared-schema.md) hosting sections) are superseded.
 
-Approvers/Finance/Admin act via **email action links** (single-use tokens → `/action/:token`). Initiators use **invite-only** sign-in: email+password, magic link (`shouldCreateUser: false`), or Google OAuth (domains `@kruispadhazeldean.co.za` + `@gekkotech.co.za`). Admin **Send invite** calls `POST /api/admin/invite` (Auth user + set-password email). Email via **existing SendGrid** (`SENDGRID_API_KEY__GEKKOTECH` / `SENDGRID_FROM__KRUISPAD`, dual-read host unsuffixed).
+Approvers/Finance/Admin act via **email action links** (single-use tokens → `/action/:token`). Initiators use **invite-only** sign-in: email+password, magic link (`shouldCreateUser: false`), or Google OAuth (domains `@kruispadhazeldean.co.za` + `@gekkotech.co.za`). Admin **Send invite** calls `POST /api/admin/invite` (Auth user + set-password email); self-registration stays with admin approval (pending = onboarding landing only; `viewer` retired). Email via **existing SendGrid** (`SENDGRID_API_KEY__GEKKOTECH` / `SENDGRID_FROM__KRUISPAD_NOREPLY`, dual-read `SENDGRID_FROM__KRUISPAD` / host unsuffixed).
 
 ## Local setup
 

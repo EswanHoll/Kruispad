@@ -34,8 +34,9 @@ export function RegisterPage() {
         </div>
         <p style={{ marginTop: 0, color: "var(--kp-navy)", fontWeight: 600 }}>Request access</p>
         <p style={{ color: "var(--kp-ink)" }}>
-          Ask an admin to approve your account. You will receive an email to set your password once
-          approved. Default access is view-only.
+          Ask an admin to approve your account and assign a role (default Requestor). Until then you
+          have zero access to payment data. If you can sign in (for example with Google), you will
+          only see a pending-onboarding page.
         </p>
 
         {!supabaseConfigured && (
@@ -50,7 +51,9 @@ export function RegisterPage() {
               Request received — an admin will review it and email you once approved.
             </p>
             <p style={{ color: "var(--kp-ink)" }}>
-              Until then you cannot sign in or view church payment data.
+              Until approved you cannot view church payment data. Signing in while pending shows
+              only the onboarding landing page — check in with Elsje (
+              admin@kruispadhazeldean.co.za).
             </p>
             <Link className="login-text-link" to="/login">
               Back to sign in
