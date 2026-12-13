@@ -52,7 +52,8 @@ export function RegisterPage() {
             </p>
             <p style={{ color: "var(--kp-ink)" }}>
               Until approved you cannot view church payment data. Signing in while pending shows
-              only the onboarding landing page — check in with the Kruispad Admin or church office.
+              only the onboarding landing page — check in with Elsje (
+              admin@kruispadhazeldean.co.za).
             </p>
             <Link className="login-text-link" to="/login">
               Back to sign in

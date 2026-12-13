@@ -1,5 +1,9 @@
 import { useAuth } from "@/auth/useAuth";
 
+/** Onboarding contact for pending self-registration (CT-8). */
+export const ONBOARDING_CONTACT_NAME = "Elsje";
+export const ONBOARDING_CONTACT_EMAIL = "admin@kruispadhazeldean.co.za";
+
 /**
  * Shown to signed-in users with a pending self-registration and no approved profile.
  * Zero access to payment requests, amounts, attachments, POP, or audit.
@@ -29,21 +33,25 @@ export function PendingOnboardingPage() {
           <p style={{ color: "var(--kp-ink)", marginBottom: 0 }}>
             {user?.email ? (
               <>
-                We received an access request for <strong>{user.email}</strong>. Until a Kruispad
-                Admin approves it and assigns a role, you cannot view payment requests, amounts,
+                We received an access request for <strong>{user.email}</strong>. Until Admin
+                approves it and assigns a role, you cannot view payment requests, amounts,
                 attachments, proof of payment, or the audit trail.
               </>
             ) : (
               <>
-                Until a Kruispad Admin approves your access request and assigns a role, you cannot
-                view payment requests, amounts, attachments, proof of payment, or the audit trail.
+                Until Admin approves your access request and assigns a role, you cannot view payment
+                requests, amounts, attachments, proof of payment, or the audit trail.
               </>
             )}
           </p>
         </div>
         <p style={{ color: "var(--kp-ink)" }}>
-          To complete onboarding, check in with the <strong>Kruispad Admin</strong> or the church
-          office.
+          To complete onboarding, check in with{" "}
+          <strong>{ONBOARDING_CONTACT_NAME}</strong> (
+          <a className="login-text-link" href={`mailto:${ONBOARDING_CONTACT_EMAIL}`}>
+            {ONBOARDING_CONTACT_EMAIL}
+          </a>
+          ).
         </p>
         <button
           className="btn btn-secondary"

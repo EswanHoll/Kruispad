@@ -49,7 +49,7 @@ A person's own request for access, which an Admin approves or declines and assig
 _Avoid_: Signup, Viewer (retired)
 
 **Pending Onboarding**:
-The only screen a self-registered person may see before Admin approval: explains the app, that approval is pending, and to check in with the Kruispad Admin or church office. No payment requests, amounts, attachments, Proof of Payment or Audit Trail.
+The only screen a self-registered person may see before Admin approval: explains the app, that approval is pending, and to check in with Elsje (`admin@kruispadhazeldean.co.za`). No payment requests, amounts, attachments, Proof of Payment or Audit Trail.
 _Avoid_: Viewer dashboard, guest mode
 
 **Audit Trail**:

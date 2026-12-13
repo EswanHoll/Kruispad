@@ -47,7 +47,7 @@ Do **not** use a Viewer test account — that role is retired.
 ## Pending self-registration (CT-8 updated)
 
 1. Submit `/register` with a synthetic email. Confirm confirmation copy (no payment data).
-2. Sign in as that user (e.g. Google on an allowed domain) **before** Admin approval → pending-onboarding landing only: app purpose, approval pending, check in with Kruispad Admin / church office.
+2. Sign in as that user (e.g. Google on an allowed domain) **before** Admin approval → pending-onboarding landing only: app purpose, approval pending, check in with Elsje via clickable `mailto:admin@kruispadhazeldean.co.za`.
 3. Confirm zero access: no dashboard stats, queues, request amounts, attachments, POP, or audit.
 4. Admin approves with an active role (default Requestor) → set-password / invite email; after profile exists, normal role access works.
 5. Invite / approve role dropdowns list Requestor, Approver 1, Approver 2, Finance, Admin only — no Viewer.
