@@ -17,12 +17,17 @@ const GRAPH_FILES = [
   "api/admin/inviteLogic.ts",
   "api/admin/registrations.ts",
   "api/admin/registrationLogic.ts",
+  "api/cron/reminders.ts",
+  "api/cron/remindersLogic.ts",
   "api/_adminAuth.ts",
   "api/_env.ts",
   "api/_sendgrid.ts",
   "api/_supabaseAdmin.ts",
   "src/lib/emailActions.ts",
+  "src/lib/emailTemplates.ts",
   "src/lib/types.ts",
+  "src/lib/uploadLimits.ts",
+  "src/lib/reminders.ts",
 ];
 
 const RELATIVE_IMPORT_RE =

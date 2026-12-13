@@ -9,19 +9,20 @@ import type { PaymentRequest } from "../src/lib/types";
 
 const base: PaymentRequest = {
   id: "22222222-2222-2222-2222-222222222222",
-  initiator_id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+  requestor_id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
   date_requested: "2026-10-27",
   beneficiary_name: "Hardware Store",
   payment_type: "maintenance",
   description: "Fence repair",
   amount: 4800,
   status: "submitted",
-  fred_status: "pending",
-  fred_action_at: null,
-  fred_decline_reason: null,
-  anton_status: "pending",
-  anton_action_at: null,
-  anton_decline_reason: null,
+  status_entered_at: "2026-10-27T09:00:00.000Z",
+  approver_1_status: "pending",
+  approver_1_action_at: null,
+  approver_1_decline_reason: null,
+  approver_2_status: "pending",
+  approver_2_action_at: null,
+  approver_2_decline_reason: null,
   finance_action_at: null,
   finance_decline_reason: null,
   created_at: "2026-10-27T09:00:00.000Z",
@@ -29,86 +30,84 @@ const base: PaymentRequest = {
 };
 
 describe("concurrent dual approval", () => {
-  it("serializes Fred then Anton under lock ordering to fully_approved", async () => {
-    // Simulate SELECT FOR UPDATE queue: Fred's txn commits before Anton reads.
+  it("serializes Approver 1 then 2 under lock ordering to fully_approved", async () => {
     let locked = structuredClone(base);
-    const fred = applyTransition({
+    const first = applyTransition({
       request: locked,
-      action: "fred_approve",
-      actorRole: "approver_fred",
-      actorId: "fred",
+      action: "approver_1_approve",
+      actorRole: "approver_1",
+      actorId: "a1",
       now: "2026-10-27T09:00:01.000Z",
     });
-    locked = fred.request;
-    const anton = applyTransition({
+    locked = first.request;
+    const second = applyTransition({
       request: locked,
-      action: "anton_approve",
-      actorRole: "approver_anton",
-      actorId: "anton",
+      action: "approver_2_approve",
+      actorRole: "approver_2",
+      actorId: "a2",
       now: "2026-10-27T09:00:02.000Z",
     });
-    expect(anton.request.status).toBe("fully_approved");
-    expect(anton.notify).toBe("fully_approved");
+    expect(second.request.status).toBe("fully_approved");
+    expect(second.notify).toBe("fully_approved");
   });
 
-  it("rejects stale second Fred approve after first commit (conflict)", () => {
-    const afterFred = applyTransition({
+  it("rejects stale second Approver 1 approve after first commit (conflict)", () => {
+    const after = applyTransition({
       request: base,
-      action: "fred_approve",
-      actorRole: "approver_fred",
-      actorId: "fred",
+      action: "approver_1_approve",
+      actorRole: "approver_1",
+      actorId: "a1",
     }).request;
 
-    // Stale client still holding pre-approve snapshot of Fred lane — server re-reads.
     expect(() =>
       applyTransition({
-        request: afterFred,
-        action: "fred_approve",
-        actorRole: "approver_fred",
-        actorId: "fred",
+        request: after,
+        action: "approver_1_approve",
+        actorRole: "approver_1",
+        actorId: "a1",
       }),
     ).toThrow(WorkflowError);
   });
 
   it("decline after one approval resets both lanes", () => {
-    const afterFred = applyTransition({
+    const after = applyTransition({
       request: base,
-      action: "fred_approve",
-      actorRole: "approver_fred",
-      actorId: "fred",
+      action: "approver_1_approve",
+      actorRole: "approver_1",
+      actorId: "a1",
     }).request;
     const declined = applyTransition({
-      request: afterFred,
-      action: "anton_decline",
-      actorRole: "approver_anton",
-      actorId: "anton",
+      request: after,
+      action: "approver_2_decline",
+      actorRole: "approver_2",
+      actorId: "a2",
       reason: "Quote expired",
     });
     expect(declined.request.status).toBe("drafted");
-    expect(declined.request.fred_status).toBe("pending");
-    expect(declined.request.anton_status).toBe("pending");
+    expect(declined.request.approver_1_status).toBe("pending");
+    expect(declined.request.approver_2_status).toBe("pending");
   });
 
   it("runs many shuffled dual-approve sequences to the same terminal state", () => {
-    const orders: Array<Array<"fred" | "anton">> = [
-      ["fred", "anton"],
-      ["anton", "fred"],
-      ["fred", "anton"],
-      ["anton", "fred"],
+    const orders: Array<Array<"approver_1" | "approver_2">> = [
+      ["approver_1", "approver_2"],
+      ["approver_2", "approver_1"],
+      ["approver_1", "approver_2"],
+      ["approver_2", "approver_1"],
     ];
     for (const order of orders) {
       let current = structuredClone(base);
       for (const who of order) {
         current = applyTransition({
           request: current,
-          action: who === "fred" ? "fred_approve" : "anton_approve",
-          actorRole: who === "fred" ? "approver_fred" : "approver_anton",
+          action: who === "approver_1" ? "approver_1_approve" : "approver_2_approve",
+          actorRole: who,
           actorId: who,
         }).request;
       }
       expect(current.status).toBe("fully_approved");
-      expect(current.fred_status).toBe("approved");
-      expect(current.anton_status).toBe("approved");
+      expect(current.approver_1_status).toBe("approved");
+      expect(current.approver_2_status).toBe("approved");
     }
   });
 });

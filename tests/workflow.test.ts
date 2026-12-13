@@ -2,29 +2,34 @@ import { describe, expect, it } from "vitest";
 import {
   applyConcurrentApprovals,
   applyTransition,
+  canCancelRequest,
+  canEditRequest,
   queueFilter,
   WorkflowError,
 } from "../src/lib/workflow";
+import { canActAsRequestor } from "../src/lib/types";
 import type { PaymentRequest } from "../src/lib/types";
 
 const NOW = "2026-10-27T10:00:00.000Z";
+const OWNER = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 
 function baseRequest(overrides: Partial<PaymentRequest> = {}): PaymentRequest {
   return {
     id: "11111111-1111-1111-1111-111111111111",
-    initiator_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    requestor_id: OWNER,
     date_requested: "2026-10-27",
     beneficiary_name: "Supplier Pty Ltd",
     payment_type: "expense",
     description: "Office supplies",
     amount: 1250.5,
     status: "drafted",
-    fred_status: "pending",
-    fred_action_at: null,
-    fred_decline_reason: null,
-    anton_status: "pending",
-    anton_action_at: null,
-    anton_decline_reason: null,
+    status_entered_at: NOW,
+    approver_1_status: "pending",
+    approver_1_action_at: null,
+    approver_1_decline_reason: null,
+    approver_2_status: "pending",
+    approver_2_action_at: null,
+    approver_2_decline_reason: null,
     finance_action_at: null,
     finance_decline_reason: null,
     created_at: NOW,
@@ -33,20 +38,23 @@ function baseRequest(overrides: Partial<PaymentRequest> = {}): PaymentRequest {
   };
 }
 
-describe("workflow transitions", () => {
-  it("submits a complete drafted request", () => {
+describe("workflow transitions (CT-9 / CT-10)", () => {
+  it("submits a complete drafted request and resets both lanes", () => {
     const result = applyTransition({
-      request: baseRequest(),
+      request: baseRequest({
+        approver_1_status: "approved",
+        approver_2_status: "approved",
+      }),
       action: "submit",
-      actorRole: "initiator",
-      actorId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      actorRole: "requestor",
+      actorId: OWNER,
       attachmentCount: 1,
       now: NOW,
     });
     expect(result.toStatus).toBe("submitted");
     expect(result.notify).toBe("submitted");
-    expect(result.request.fred_status).toBe("pending");
-    expect(result.request.anton_status).toBe("pending");
+    expect(result.request.approver_1_status).toBe("pending");
+    expect(result.request.approver_2_status).toBe("pending");
   });
 
   it("rejects submit without attachments", () => {
@@ -54,101 +62,126 @@ describe("workflow transitions", () => {
       applyTransition({
         request: baseRequest(),
         action: "submit",
-        actorRole: "initiator",
-        actorId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        actorRole: "requestor",
+        actorId: OWNER,
         attachmentCount: 0,
       }),
     ).toThrow(WorkflowError);
   });
 
-  it("auto-advances when both approvers approve (Fred then Anton)", () => {
-    const submitted = baseRequest({ status: "submitted" });
-    const afterFred = applyTransition({
-      request: submitted,
-      action: "fred_approve",
-      actorRole: "approver_fred",
-      actorId: "fred",
-      now: NOW,
-    });
-    expect(afterFred.toStatus).toBe("submitted");
-    expect(afterFred.notify).toBe("partial_approve");
-
-    const afterAnton = applyTransition({
-      request: afterFred.request,
-      action: "anton_approve",
-      actorRole: "approver_anton",
-      actorId: "anton",
-      now: "2026-10-27T10:00:01.000Z",
-    });
-    expect(afterAnton.toStatus).toBe("fully_approved");
-    expect(afterAnton.notify).toBe("fully_approved");
+  it("enforces role exclusivity: exclusive roles cannot submit", () => {
+    for (const role of ["approver_1", "approver_2", "finance", "viewer"] as const) {
+      expect(canActAsRequestor(role)).toBe(false);
+      expect(() =>
+        applyTransition({
+          request: baseRequest(),
+          action: "submit",
+          actorRole: role,
+          actorId: OWNER,
+          attachmentCount: 1,
+        }),
+      ).toThrow(/Only requestors/);
+    }
   });
 
-  it("auto-advances when both approvers approve (Anton then Fred)", () => {
-    const submitted = baseRequest({ status: "submitted" });
-    const afterAnton = applyTransition({
-      request: submitted,
-      action: "anton_approve",
-      actorRole: "approver_anton",
-      actorId: "anton",
+  it("allows admin to submit own drafts as requestor", () => {
+    const result = applyTransition({
+      request: baseRequest(),
+      action: "submit",
+      actorRole: "admin",
+      actorId: OWNER,
+      attachmentCount: 1,
       now: NOW,
     });
-    const afterFred = applyTransition({
-      request: afterAnton.request,
-      action: "fred_approve",
-      actorRole: "approver_fred",
-      actorId: "fred",
+    expect(result.toStatus).toBe("submitted");
+  });
+
+  it("auto-advances when both approvers approve (1 then 2)", () => {
+    const submitted = baseRequest({ status: "submitted" });
+    const after1 = applyTransition({
+      request: submitted,
+      action: "approver_1_approve",
+      actorRole: "approver_1",
+      actorId: "a1",
+      now: NOW,
+    });
+    expect(after1.toStatus).toBe("submitted");
+    expect(after1.notify).toBe("partial_approve");
+
+    const after2 = applyTransition({
+      request: after1.request,
+      action: "approver_2_approve",
+      actorRole: "approver_2",
+      actorId: "a2",
       now: "2026-10-27T10:00:01.000Z",
     });
-    expect(afterFred.toStatus).toBe("fully_approved");
+    expect(after2.toStatus).toBe("fully_approved");
+    expect(after2.notify).toBe("fully_approved");
+  });
+
+  it("auto-advances when both approvers approve (2 then 1)", () => {
+    const submitted = baseRequest({ status: "submitted" });
+    const after2 = applyTransition({
+      request: submitted,
+      action: "approver_2_approve",
+      actorRole: "approver_2",
+      actorId: "a2",
+      now: NOW,
+    });
+    const after1 = applyTransition({
+      request: after2.request,
+      action: "approver_1_approve",
+      actorRole: "approver_1",
+      actorId: "a1",
+      now: "2026-10-27T10:00:01.000Z",
+    });
+    expect(after1.toStatus).toBe("fully_approved");
   });
 
   it("handles concurrent dual approval orderings to fully_approved", () => {
     const submitted = baseRequest({ status: "submitted" });
-    const a = applyConcurrentApprovals(submitted, ["fred", "anton"]);
-    const b = applyConcurrentApprovals(submitted, ["anton", "fred"]);
+    const a = applyConcurrentApprovals(submitted, ["approver_1", "approver_2"]);
+    const b = applyConcurrentApprovals(submitted, ["approver_2", "approver_1"]);
     expect(a.status).toBe("fully_approved");
     expect(b.status).toBe("fully_approved");
-    expect(a.fred_status).toBe("approved");
-    expect(a.anton_status).toBe("approved");
-    expect(b.fred_status).toBe("approved");
-    expect(b.anton_status).toBe("approved");
+    expect(a.approver_1_status).toBe("approved");
+    expect(a.approver_2_status).toBe("approved");
   });
 
-  it("rejects a second Fred approve (idempotent conflict)", () => {
-    const afterFred = applyTransition({
+  it("rejects a second Approver 1 approve (idempotent conflict)", () => {
+    const after = applyTransition({
       request: baseRequest({ status: "submitted" }),
-      action: "fred_approve",
-      actorRole: "approver_fred",
-      actorId: "fred",
+      action: "approver_1_approve",
+      actorRole: "approver_1",
+      actorId: "a1",
     }).request;
     expect(() =>
       applyTransition({
-        request: afterFred,
-        action: "fred_approve",
-        actorRole: "approver_fred",
-        actorId: "fred",
+        request: after,
+        action: "approver_1_approve",
+        actorRole: "approver_1",
+        actorId: "a1",
       }),
     ).toThrow(/already acted/);
   });
 
-  it("Fred decline resets to drafted and clears lanes", () => {
+  it("Approver 1 decline resets both lanes to pending", () => {
     const result = applyTransition({
       request: baseRequest({
         status: "submitted",
-        anton_status: "approved",
-        anton_action_at: NOW,
+        approver_2_status: "approved",
+        approver_2_action_at: NOW,
       }),
-      action: "fred_decline",
-      actorRole: "approver_fred",
-      actorId: "fred",
+      action: "approver_1_decline",
+      actorRole: "approver_1",
+      actorId: "a1",
       reason: "Missing invoice detail",
       now: NOW,
     });
     expect(result.toStatus).toBe("drafted");
     expect(result.reason).toBe("Missing invoice detail");
-    expect(result.request.fred_status).toBe("pending");
-    expect(result.request.anton_status).toBe("pending");
+    expect(result.request.approver_1_status).toBe("pending");
+    expect(result.request.approver_2_status).toBe("pending");
     expect(result.notify).toBe("declined");
   });
 
@@ -156,46 +189,177 @@ describe("workflow transitions", () => {
     expect(() =>
       applyTransition({
         request: baseRequest({ status: "submitted" }),
-        action: "anton_decline",
-        actorRole: "approver_anton",
-        actorId: "anton",
+        action: "approver_2_decline",
+        actorRole: "approver_2",
+        actorId: "a2",
         reason: "   ",
       }),
     ).toThrow(/Decline reason/);
   });
 
-  it("finance pay and print complete the path", () => {
+  it("Admin cannot approve, decline, or pay (CT-9)", () => {
+    const submitted = baseRequest({ status: "submitted" });
+    expect(() =>
+      applyTransition({
+        request: submitted,
+        action: "approver_1_approve",
+        actorRole: "admin",
+        actorId: "admin",
+      }),
+    ).toThrow(/Only Approver 1/);
+
+    expect(() =>
+      applyTransition({
+        request: submitted,
+        action: "approver_2_decline",
+        actorRole: "admin",
+        actorId: "admin",
+        reason: "nope",
+      }),
+    ).toThrow(/Only Approver 2/);
+
+    expect(() =>
+      applyTransition({
+        request: baseRequest({
+          status: "fully_approved",
+          approver_1_status: "approved",
+          approver_2_status: "approved",
+        }),
+        action: "finance_pay",
+        actorRole: "admin",
+        actorId: "admin",
+      }),
+    ).toThrow(/Only Finance/);
+  });
+
+  it("finance pay then file completes the path (Filed)", () => {
     const paid = applyTransition({
       request: baseRequest({
         status: "fully_approved",
-        fred_status: "approved",
-        anton_status: "approved",
+        approver_1_status: "approved",
+        approver_2_status: "approved",
       }),
       action: "finance_pay",
       actorRole: "finance",
       actorId: "finance",
+      popCount: 1,
       now: NOW,
     });
     expect(paid.toStatus).toBe("paid");
     expect(paid.notify).toBe("paid");
 
-    const printed = applyTransition({
+    const filed = applyTransition({
       request: paid.request,
-      action: "print_document",
+      action: "file_document",
       actorRole: "admin",
       actorId: "admin",
       now: NOW,
     });
-    expect(printed.toStatus).toBe("document_printed");
-    expect(printed.notify).toBe("printed");
+    expect(filed.toStatus).toBe("filed");
+    expect(filed.notify).toBe("filed");
+  });
+
+  it("rejects finance pay without Proof of Payment (CT-11)", () => {
+    expect(() =>
+      applyTransition({
+        request: baseRequest({
+          status: "fully_approved",
+          approver_1_status: "approved",
+          approver_2_status: "approved",
+        }),
+        action: "finance_pay",
+        actorRole: "finance",
+        actorId: "finance",
+        popCount: 0,
+      }),
+    ).toThrow(/Proof of Payment/);
+  });
+
+  it("Paid is one-way: cannot cancel or return to drafted", () => {
+    const paid = baseRequest({
+      status: "paid",
+      approver_1_status: "approved",
+      approver_2_status: "approved",
+    });
+    expect(() =>
+      applyTransition({
+        request: paid,
+        action: "cancel_request",
+        actorRole: "admin",
+        actorId: "admin",
+        reason: "mistake",
+      }),
+    ).toThrow(/one-way/);
+
+    expect(() =>
+      applyTransition({
+        request: paid,
+        action: "finance_decline",
+        actorRole: "finance",
+        actorId: "finance",
+        reason: "oops",
+      }),
+    ).toThrow(/one-way/);
+
+    const note = applyTransition({
+      request: paid,
+      action: "admin_note",
+      actorRole: "admin",
+      actorId: "admin",
+      reason: "Wrong beneficiary — noted for audit",
+    });
+    expect(note.toStatus).toBe("paid");
+    expect(note.auditAction).toBe("admin_note");
+  });
+
+  it("Requestor may cancel drafted or submitted (including partial approval)", () => {
+    const partial = baseRequest({
+      status: "submitted",
+      approver_1_status: "approved",
+      approver_1_action_at: NOW,
+    });
+    const cancelled = applyTransition({
+      request: partial,
+      action: "cancel_request",
+      actorRole: "requestor",
+      actorId: OWNER,
+      reason: "No longer needed",
+    });
+    expect(cancelled.toStatus).toBe("cancelled");
+    expect(cancelled.reason).toBe("No longer needed");
+  });
+
+  it("Admin may cancel pre-Paid including fully_approved", () => {
+    const result = applyTransition({
+      request: baseRequest({
+        status: "fully_approved",
+        approver_1_status: "approved",
+        approver_2_status: "approved",
+      }),
+      action: "cancel_request",
+      actorRole: "admin",
+      actorId: "admin",
+    });
+    expect(result.toStatus).toBe("cancelled");
+  });
+
+  it("Requestor cannot cancel fully_approved", () => {
+    expect(() =>
+      applyTransition({
+        request: baseRequest({ status: "fully_approved" }),
+        action: "cancel_request",
+        actorRole: "requestor",
+        actorId: OWNER,
+      }),
+    ).toThrow(/drafted or submitted/);
   });
 
   it("finance decline resets lanes to drafted", () => {
     const result = applyTransition({
       request: baseRequest({
         status: "fully_approved",
-        fred_status: "approved",
-        anton_status: "approved",
+        approver_1_status: "approved",
+        approver_2_status: "approved",
       }),
       action: "finance_decline",
       actorRole: "finance",
@@ -203,15 +367,23 @@ describe("workflow transitions", () => {
       reason: "Bank details incomplete",
     });
     expect(result.toStatus).toBe("drafted");
-    expect(result.request.fred_status).toBe("pending");
-    expect(result.request.anton_status).toBe("pending");
+    expect(result.request.approver_1_status).toBe("pending");
+    expect(result.request.approver_2_status).toBe("pending");
   });
 
   it("queue filters match role views", () => {
-    expect(queueFilter("submitted", "approver_fred", "pending", "approved")).toBe(true);
-    expect(queueFilter("submitted", "approver_fred", "approved", "pending")).toBe(false);
-    expect(queueFilter("submitted", "approver_anton", "approved", "pending")).toBe(true);
+    expect(queueFilter("submitted", "approver_1", "pending", "approved")).toBe(true);
+    expect(queueFilter("submitted", "approver_1", "approved", "pending")).toBe(false);
+    expect(queueFilter("submitted", "approver_2", "approved", "pending")).toBe(true);
     expect(queueFilter("fully_approved", "finance")).toBe(true);
     expect(queueFilter("paid", "admin")).toBe(true);
+  });
+
+  it("canEditRequest / canCancelRequest helpers", () => {
+    const drafted = baseRequest();
+    expect(canEditRequest(drafted, "requestor", OWNER)).toBe(true);
+    expect(canEditRequest(drafted, "approver_1", OWNER)).toBe(false);
+    expect(canCancelRequest(drafted, "requestor", OWNER)).toBe(true);
+    expect(canCancelRequest(baseRequest({ status: "paid" }), "admin", "admin")).toBe(false);
   });
 });

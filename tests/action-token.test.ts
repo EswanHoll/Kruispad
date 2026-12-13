@@ -27,21 +27,21 @@ describe("email action tokens", () => {
   });
 
   it("labels and reason rules match product verbs", () => {
-    expect(actionButtonLabel("fred_approve")).toBe("Approve");
+    expect(actionButtonLabel("approver_1_approve")).toBe("Approve");
     expect(actionButtonLabel("finance_pay")).toBe("Mark Paid");
-    expect(actionButtonLabel("print_document")).toBe("Mark Printed");
-    expect(actionRequiresReason("fred_decline")).toBe(true);
+    expect(actionButtonLabel("file_document")).toBe("Mark Filed");
+    expect(actionRequiresReason("approver_1_decline")).toBe(true);
     expect(actionRequiresReason("finance_pay")).toBe(false);
     expect(isEmailAction("submit")).toBe(false);
-    expect(isEmailAction("anton_approve")).toBe(true);
+    expect(isEmailAction("approver_2_approve")).toBe(true);
   });
 
   it("enforces single-use + expiry + recipient/request/action binding", () => {
     const base = {
       tokenRecipientId: "rec-1",
       expectedRecipientId: "rec-1",
-      tokenAction: "fred_approve" as const,
-      expectedAction: "fred_approve" as const,
+      tokenAction: "approver_1_approve" as const,
+      expectedAction: "approver_1_approve" as const,
       tokenRequestId: "req-1",
       expectedRequestId: "req-1",
       usedAt: null as string | null,
@@ -54,7 +54,7 @@ describe("email action tokens", () => {
     ).toThrow(/recipient/);
 
     expect(() =>
-      assertTokenBinding({ ...base, expectedAction: "fred_decline" }),
+      assertTokenBinding({ ...base, expectedAction: "approver_1_decline" }),
     ).toThrow(/action/);
 
     expect(() =>

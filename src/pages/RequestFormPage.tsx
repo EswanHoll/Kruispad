@@ -108,7 +108,7 @@ export function RequestFormPage() {
   }
 
   async function onSubmit() {
-    if (!window.confirm("Submit this request for parallel approval by Fred and Anton?")) return;
+    if (!window.confirm("Submit this request for approval by Approver 1 and Approver 2?")) return;
     setBusy(true);
     try {
       const savedId = await ensureSaved();
@@ -186,7 +186,9 @@ export function RequestFormPage() {
           />
         </div>
         <div className="field">
-          <label htmlFor="files">Attachments (PDF, JPG, PNG)</label>
+          <label htmlFor="files">
+            Attachments (PDF, JPG, PNG · max 10 MB each · up to 5 files)
+          </label>
           <input
             id="files"
             type="file"
@@ -195,11 +197,13 @@ export function RequestFormPage() {
             onChange={(e) => void onUpload(e.target.files)}
           />
           <ul>
-            {attachments.map((a) => (
-              <li key={a.id}>
-                {a.file_name} ({Math.round(a.byte_size / 1024)} KB)
-              </li>
-            ))}
+            {attachments
+              .filter((a) => a.attachment_kind !== "pop")
+              .map((a) => (
+                <li key={a.id}>
+                  {a.file_name} ({Math.round(a.byte_size / 1024)} KB)
+                </li>
+              ))}
           </ul>
         </div>
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>

@@ -13,8 +13,8 @@ import { MyRequestsPage } from "@/pages/MyRequestsPage";
 import {
   AllRequestsPage,
   ApprovalQueuePage,
+  FilingQueuePage,
   PaymentQueuePage,
-  PrintQueuePage,
 } from "@/pages/QueuePages";
 import { RegisterPage } from "@/pages/RegisterPage";
 import { RequestDetailPage } from "@/pages/RequestDetailPage";
@@ -45,7 +45,7 @@ export default function App() {
             <Route
               path="/requests/new"
               element={
-                <RequireAuth roles={["initiator"]}>
+                <RequireAuth roles={["requestor", "admin"]}>
                   <RequestFormPage />
                 </RequireAuth>
               }
@@ -53,7 +53,7 @@ export default function App() {
             <Route
               path="/requests/:id/edit"
               element={
-                <RequireAuth roles={["initiator"]}>
+                <RequireAuth roles={["requestor", "admin"]}>
                   <RequestFormPage />
                 </RequireAuth>
               }
@@ -62,7 +62,7 @@ export default function App() {
             <Route
               path="/my-requests"
               element={
-                <RequireAuth roles={["initiator"]}>
+                <RequireAuth roles={["requestor", "admin"]}>
                   <MyRequestsPage />
                 </RequireAuth>
               }
@@ -70,7 +70,7 @@ export default function App() {
             <Route
               path="/queues/approval"
               element={
-                <RequireAuth roles={["approver_fred", "approver_anton"]}>
+                <RequireAuth roles={["approver_1", "approver_2"]}>
                   <ApprovalQueuePage />
                 </RequireAuth>
               }
@@ -84,13 +84,14 @@ export default function App() {
               }
             />
             <Route
-              path="/queues/print"
+              path="/queues/filing"
               element={
                 <RequireAuth roles={["admin"]}>
-                  <PrintQueuePage />
+                  <FilingQueuePage />
                 </RequireAuth>
               }
             />
+            <Route path="/queues/print" element={<Navigate to="/queues/filing" replace />} />
             <Route
               path="/all-requests"
               element={

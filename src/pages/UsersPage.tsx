@@ -18,7 +18,7 @@ export function UsersPage() {
   const [approveRoles, setApproveRoles] = useState<Record<string, AppRole>>({});
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
-  const [role, setRole] = useState<AppRole>("initiator");
+  const [role, setRole] = useState<AppRole>("requestor");
   const [busy, setBusy] = useState(false);
   const [decisionBusy, setDecisionBusy] = useState<string | null>(null);
 
@@ -46,7 +46,12 @@ export function UsersPage() {
     try {
       const updated = await setUserRole(userId, next);
       setRows((prev) => prev.map((p) => (p.id === userId ? updated : p)));
-      toast.success("Role updated");
+      toast.success(
+        next === "approver_1" || next === "approver_2" || next === "finance"
+          ? "Role updated (previous exclusive holder demoted to View-only)"
+          : "Role updated",
+      );
+      await reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Update failed");
     }
@@ -64,7 +69,7 @@ export function UsersPage() {
       );
       setEmail("");
       setFullName("");
-      setRole("initiator");
+      setRole("requestor");
       await reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Invite failed");
@@ -101,7 +106,9 @@ export function UsersPage() {
       <p>
         Two onboarding paths: <strong>invite now</strong> (set-password email immediately), or
         approve a <strong>self-registration</strong> request (default role: View-only). Open
-        sign-up stays off until an admin approves. Do not seed real emails in git.
+        sign-up stays off until an admin approves. Approver 1, Approver 2, and Finance each allow
+        one active holder — reassigning demotes the previous holder to View-only and writes the
+        Audit Trail. Do not seed real emails in git.
       </p>
 
       <section className="panel" style={{ marginBottom: 16 }}>

@@ -1,7 +1,7 @@
 # ADR-0007 — Action Link alone is identity for approve, pay and file
 
 **Status:** Accepted · **Date:** 2026-12-11 · **Deciders:** Eswan Holl (owner)
-**Linear:** [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1)
+**Linear:** [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1) · [CT-11](https://linear.app/gekkotech/issue/CT-11/kruispad-pay-page-with-required-pop-upload-and-upload-limits)
 
 ## Context
 
@@ -12,7 +12,7 @@ Approver 1, Approver 2, Finance and Admin act on a Payment Request from an email
 1. The Action Link alone is accepted as proof of identity for every role action. No login, no code.
 2. Links are single-use and expire. Every action records channel, time, IP and user agent in the Audit Trail.
 3. Finance's link opens a page with an upload, because Pay requires Proof of Payment (see [ADR-0008](0008-paid-records-the-step.md)).
-4. Every person holds a profile with one Role, created by an Admin invite or by approving a Registration Request (scope under review, CT-8). Signed-in people (password, magic link or Google) act under their session. The Action Link is the login-free path. Submitting a request always needs a sign-in.
+4. Every person holds a profile with one Role, created by an Admin invite or by approving a Registration Request. Signed-in people (password, magic link or Google) act under their session. The Action Link is the login-free path. Submitting a request always needs a sign-in.
 
 ## Consequences
 

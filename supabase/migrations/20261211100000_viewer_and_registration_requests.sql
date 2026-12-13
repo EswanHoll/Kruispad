@@ -1,16 +1,7 @@
 -- CT-5: view-only role + self-registration requests (admin approval).
 -- Apply on Kruispad-DB (schema kruispad). Idempotent where practical.
-
--- ---------------------------------------------------------------------------
--- Enum: viewer
--- ---------------------------------------------------------------------------
-do $$
-begin
-  alter type kruispad.app_role add value if not exists 'viewer';
-exception
-  when duplicate_object then null;
-  when undefined_object then null;
-end $$;
+-- Requires prior migration 20261211095900_viewer_role_enum.sql (viewer enum
+-- value must commit in its own transaction before use here — Postgres 55P04).
 
 do $$ begin
   create type kruispad.registration_status as enum ('pending', 'approved', 'declined');

@@ -1,9 +1,10 @@
-import type {
-  AppRole,
-  LaneStatus,
-  PaymentRequest,
-  RequestStatus,
-  WorkflowAction,
+import {
+  canActAsRequestor,
+  type AppRole,
+  type LaneStatus,
+  type PaymentRequest,
+  type RequestStatus,
+  type WorkflowAction,
 } from "./types";
 
 export class WorkflowError extends Error {
@@ -25,7 +26,10 @@ export interface TransitionInput {
   actorRole: AppRole;
   actorId: string;
   reason?: string;
+  /** Request (invoice) attachments — required ≥1 to submit. */
   attachmentCount?: number;
+  /** Proof of Payment attachments — required ≥1 to mark paid (CT-11 / ADR-0008). */
+  popCount?: number;
   now?: string;
 }
 
@@ -41,8 +45,26 @@ export interface TransitionResult {
     | "fully_approved"
     | "declined"
     | "paid"
-    | "printed"
+    | "filed"
+    | "cancelled"
     | null;
+}
+
+/** Paid is one-way: only filed (or admin_note) may follow. */
+const POST_PAID_ACTIONS: ReadonlySet<WorkflowAction> = new Set(["file_document", "admin_note"]);
+
+function assertNotLeavingPaid(request: PaymentRequest, action: WorkflowAction) {
+  if (request.status === "paid" && !POST_PAID_ACTIONS.has(action)) {
+    throw new WorkflowError(
+      "Paid is one-way; only filing or an admin note is allowed",
+      "invalid_state",
+    );
+  }
+  if (request.status === "filed" || request.status === "cancelled") {
+    if (action !== "admin_note") {
+      throw new WorkflowError(`Request is final (${request.status})`, "invalid_state");
+    }
+  }
 }
 
 function resetLanes(
@@ -50,23 +72,23 @@ function resetLanes(
   now: string,
 ): Pick<
   PaymentRequest,
-  | "fred_status"
-  | "fred_action_at"
-  | "fred_decline_reason"
-  | "anton_status"
-  | "anton_action_at"
-  | "anton_decline_reason"
+  | "approver_1_status"
+  | "approver_1_action_at"
+  | "approver_1_decline_reason"
+  | "approver_2_status"
+  | "approver_2_action_at"
+  | "approver_2_decline_reason"
   | "finance_action_at"
   | "finance_decline_reason"
   | "updated_at"
 > {
   return {
-    fred_status: "pending",
-    fred_action_at: null,
-    fred_decline_reason: null,
-    anton_status: "pending",
-    anton_action_at: null,
-    anton_decline_reason: null,
+    approver_1_status: "pending",
+    approver_1_action_at: null,
+    approver_1_decline_reason: null,
+    approver_2_status: "pending",
+    approver_2_action_at: null,
+    approver_2_decline_reason: null,
     finance_action_at: null,
     finance_decline_reason: null,
     updated_at: now,
@@ -74,15 +96,15 @@ function resetLanes(
 }
 
 function requireOwner(request: PaymentRequest, actorId: string) {
-  if (request.initiator_id !== actorId) {
+  if (request.requestor_id !== actorId) {
     throw new WorkflowError("Only the document owner may edit this request", "forbidden");
   }
 }
 
-function requireReason(reason: string | undefined): string {
+function requireReason(reason: string | undefined, label = "Decline reason"): string {
   const trimmed = reason?.trim() ?? "";
   if (!trimmed) {
-    throw new WorkflowError("Decline reason is required", "validation");
+    throw new WorkflowError(`${label} is required`, "validation");
   }
   return trimmed;
 }
@@ -97,7 +119,7 @@ function assertStatus(request: PaymentRequest, expected: RequestStatus) {
 }
 
 /**
- * Pure transition engine mirroring Postgres RPCs (ADR-0002).
+ * Pure transition engine mirroring Postgres RPCs (ADR-0002 + CT-9/CT-10).
  * Used by unit tests and client-side validation before RPC calls.
  */
 export function applyTransition(input: TransitionInput): TransitionResult {
@@ -105,10 +127,12 @@ export function applyTransition(input: TransitionInput): TransitionResult {
   const { request, action, actorRole, actorId } = input;
   const fromStatus = request.status;
 
+  assertNotLeavingPaid(request, action);
+
   switch (action) {
     case "save_draft": {
-      if (actorRole !== "initiator" && actorRole !== "admin") {
-        throw new WorkflowError("Only initiators may save drafts", "forbidden");
+      if (!canActAsRequestor(actorRole)) {
+        throw new WorkflowError("Only requestors may save drafts", "forbidden");
       }
       requireOwner(request, actorId);
       if (request.status !== "drafted") {
@@ -125,8 +149,8 @@ export function applyTransition(input: TransitionInput): TransitionResult {
     }
 
     case "submit": {
-      if (actorRole !== "initiator" && actorRole !== "admin") {
-        throw new WorkflowError("Only initiators may submit", "forbidden");
+      if (!canActAsRequestor(actorRole)) {
+        throw new WorkflowError("Only requestors may submit", "forbidden");
       }
       requireOwner(request, actorId);
       assertStatus(request, "drafted");
@@ -142,18 +166,12 @@ export function applyTransition(input: TransitionInput): TransitionResult {
       if ((input.attachmentCount ?? 0) < 1) {
         throw new WorkflowError("At least one attachment is required to submit", "validation");
       }
+      // Resubmit after decline resets both approval lanes (audit retains earlier approvals).
       const next: PaymentRequest = {
         ...request,
         status: "submitted",
-        fred_status: "pending",
-        anton_status: "pending",
-        fred_action_at: null,
-        anton_action_at: null,
-        fred_decline_reason: null,
-        anton_decline_reason: null,
-        finance_action_at: null,
-        finance_decline_reason: null,
-        updated_at: now,
+        status_entered_at: now,
+        ...resetLanes(request, now),
       };
       return {
         request: next,
@@ -165,115 +183,126 @@ export function applyTransition(input: TransitionInput): TransitionResult {
       };
     }
 
-    case "fred_approve": {
-      if (actorRole !== "approver_fred" && actorRole !== "admin") {
-        throw new WorkflowError("Only Fred may perform this approval", "forbidden");
+    case "approver_1_approve": {
+      // CT-9: Admin has no approve power.
+      if (actorRole !== "approver_1") {
+        throw new WorkflowError("Only Approver 1 may perform this approval", "forbidden");
       }
       assertStatus(request, "submitted");
-      if (request.fred_status !== "pending") {
-        throw new WorkflowError("Fred has already acted on this request", "conflict");
+      if (request.approver_1_status !== "pending") {
+        throw new WorkflowError("Approver 1 has already acted on this request", "conflict");
       }
-      const fredApproved: LaneStatus = "approved";
-      const both =
-        fredApproved === "approved" && request.anton_status === "approved";
+      const both = request.approver_2_status === "approved";
+      const nextStatus: RequestStatus = both ? "fully_approved" : "submitted";
       const next: PaymentRequest = {
         ...request,
-        fred_status: fredApproved,
-        fred_action_at: now,
-        fred_decline_reason: null,
-        status: both ? "fully_approved" : "submitted",
+        approver_1_status: "approved" satisfies LaneStatus,
+        approver_1_action_at: now,
+        approver_1_decline_reason: null,
+        status: nextStatus,
+        status_entered_at: both ? now : request.status_entered_at,
         updated_at: now,
       };
       return {
         request: next,
         fromStatus,
         toStatus: next.status,
-        auditAction: both ? "fred_approve_fully" : "fred_approve",
+        auditAction: both ? "approver_1_approve_fully" : "approver_1_approve",
         reason: null,
         notify: both ? "fully_approved" : "partial_approve",
       };
     }
 
-    case "fred_decline": {
-      if (actorRole !== "approver_fred" && actorRole !== "admin") {
-        throw new WorkflowError("Only Fred may decline as Fred", "forbidden");
+    case "approver_1_decline": {
+      if (actorRole !== "approver_1") {
+        throw new WorkflowError("Only Approver 1 may decline as Approver 1", "forbidden");
       }
       assertStatus(request, "submitted");
       const reason = requireReason(input.reason);
-      // Spec: revert to Drafted and reset both approver statuses to Pending.
-      // Decline reason is retained on the audit event, not on reset lanes.
       const next: PaymentRequest = {
         ...request,
         status: "drafted",
+        status_entered_at: now,
         ...resetLanes(request, now),
       };
       return {
         request: next,
         fromStatus,
         toStatus: "drafted",
-        auditAction: "fred_decline",
+        auditAction: "approver_1_decline",
         reason,
         notify: "declined",
       };
     }
 
-    case "anton_approve": {
-      if (actorRole !== "approver_anton" && actorRole !== "admin") {
-        throw new WorkflowError("Only Anton may perform this approval", "forbidden");
+    case "approver_2_approve": {
+      if (actorRole !== "approver_2") {
+        throw new WorkflowError("Only Approver 2 may perform this approval", "forbidden");
       }
       assertStatus(request, "submitted");
-      if (request.anton_status !== "pending") {
-        throw new WorkflowError("Anton has already acted on this request", "conflict");
+      if (request.approver_2_status !== "pending") {
+        throw new WorkflowError("Approver 2 has already acted on this request", "conflict");
       }
-      const both = request.fred_status === "approved";
+      const both = request.approver_1_status === "approved";
+      const nextStatus: RequestStatus = both ? "fully_approved" : "submitted";
       const next: PaymentRequest = {
         ...request,
-        anton_status: "approved",
-        anton_action_at: now,
-        anton_decline_reason: null,
-        status: both ? "fully_approved" : "submitted",
+        approver_2_status: "approved",
+        approver_2_action_at: now,
+        approver_2_decline_reason: null,
+        status: nextStatus,
+        status_entered_at: both ? now : request.status_entered_at,
         updated_at: now,
       };
       return {
         request: next,
         fromStatus,
         toStatus: next.status,
-        auditAction: both ? "anton_approve_fully" : "anton_approve",
+        auditAction: both ? "approver_2_approve_fully" : "approver_2_approve",
         reason: null,
         notify: both ? "fully_approved" : "partial_approve",
       };
     }
 
-    case "anton_decline": {
-      if (actorRole !== "approver_anton" && actorRole !== "admin") {
-        throw new WorkflowError("Only Anton may decline as Anton", "forbidden");
+    case "approver_2_decline": {
+      if (actorRole !== "approver_2") {
+        throw new WorkflowError("Only Approver 2 may decline as Approver 2", "forbidden");
       }
       assertStatus(request, "submitted");
       const reason = requireReason(input.reason);
       const next: PaymentRequest = {
         ...request,
         status: "drafted",
+        status_entered_at: now,
         ...resetLanes(request, now),
-        updated_at: now,
       };
       return {
         request: next,
         fromStatus,
         toStatus: "drafted",
-        auditAction: "anton_decline",
+        auditAction: "approver_2_decline",
         reason,
         notify: "declined",
       };
     }
 
     case "finance_pay": {
-      if (actorRole !== "finance" && actorRole !== "admin") {
+      // CT-9: Admin has no pay power.
+      if (actorRole !== "finance") {
         throw new WorkflowError("Only Finance may mark paid", "forbidden");
       }
       assertStatus(request, "fully_approved");
+      // CT-11 / ADR-0008: ≥1 Proof of Payment required before Paid.
+      if ((input.popCount ?? 0) < 1) {
+        throw new WorkflowError(
+          "At least one Proof of Payment is required before Paid",
+          "validation",
+        );
+      }
       const next: PaymentRequest = {
         ...request,
         status: "paid",
+        status_entered_at: now,
         finance_action_at: now,
         finance_decline_reason: null,
         updated_at: now,
@@ -289,7 +318,7 @@ export function applyTransition(input: TransitionInput): TransitionResult {
     }
 
     case "finance_decline": {
-      if (actorRole !== "finance" && actorRole !== "admin") {
+      if (actorRole !== "finance") {
         throw new WorkflowError("Only Finance may decline payment", "forbidden");
       }
       assertStatus(request, "fully_approved");
@@ -297,6 +326,7 @@ export function applyTransition(input: TransitionInput): TransitionResult {
       const next: PaymentRequest = {
         ...request,
         status: "drafted",
+        status_entered_at: now,
         ...resetLanes(request, now),
       };
       return {
@@ -309,23 +339,76 @@ export function applyTransition(input: TransitionInput): TransitionResult {
       };
     }
 
-    case "print_document": {
+    case "file_document": {
       if (actorRole !== "admin") {
-        throw new WorkflowError("Only Admin may print/file documents", "forbidden");
+        throw new WorkflowError("Only Admin may file documents", "forbidden");
       }
       assertStatus(request, "paid");
       const next: PaymentRequest = {
         ...request,
-        status: "document_printed",
+        status: "filed",
+        status_entered_at: now,
         updated_at: now,
       };
       return {
         request: next,
         fromStatus,
-        toStatus: "document_printed",
-        auditAction: "print_document",
+        toStatus: "filed",
+        auditAction: "file_document",
         reason: null,
-        notify: "printed",
+        notify: "filed",
+      };
+    }
+
+    case "cancel_request": {
+      const reason = input.reason?.trim() ? input.reason.trim() : null;
+      if (actorRole === "requestor") {
+        requireOwner(request, actorId);
+        if (request.status !== "drafted" && request.status !== "submitted") {
+          throw new WorkflowError(
+            "Requestor may cancel only while drafted or submitted",
+            "invalid_state",
+          );
+        }
+      } else if (actorRole === "admin") {
+        if (
+          request.status !== "drafted" &&
+          request.status !== "submitted" &&
+          request.status !== "fully_approved"
+        ) {
+          throw new WorkflowError("Admin may cancel only pre-Paid requests", "invalid_state");
+        }
+      } else {
+        throw new WorkflowError("Only Requestor or Admin may cancel", "forbidden");
+      }
+      const next: PaymentRequest = {
+        ...request,
+        status: "cancelled",
+        status_entered_at: now,
+        updated_at: now,
+      };
+      return {
+        request: next,
+        fromStatus,
+        toStatus: "cancelled",
+        auditAction: "cancel_request",
+        reason,
+        notify: "cancelled",
+      };
+    }
+
+    case "admin_note": {
+      if (actorRole !== "admin") {
+        throw new WorkflowError("Only Admin may add audit notes", "forbidden");
+      }
+      const reason = requireReason(input.reason, "Note");
+      return {
+        request: { ...request, updated_at: now },
+        fromStatus,
+        toStatus: fromStatus,
+        auditAction: "admin_note",
+        reason,
+        notify: null,
       };
     }
 
@@ -339,23 +422,23 @@ export function applyTransition(input: TransitionInput): TransitionResult {
 /** Simulate concurrent dual approval: both start from same snapshot; second must see first's lane. */
 export function applyConcurrentApprovals(
   base: PaymentRequest,
-  order: ("fred" | "anton")[],
+  order: ("approver_1" | "approver_2")[],
 ): PaymentRequest {
   let current = structuredClone(base);
   for (const who of order) {
-    if (who === "fred") {
+    if (who === "approver_1") {
       current = applyTransition({
         request: current,
-        action: "fred_approve",
-        actorRole: "approver_fred",
-        actorId: "fred",
+        action: "approver_1_approve",
+        actorRole: "approver_1",
+        actorId: "approver_1",
       }).request;
     } else {
       current = applyTransition({
         request: current,
-        action: "anton_approve",
-        actorRole: "approver_anton",
-        actorId: "anton",
+        action: "approver_2_approve",
+        actorRole: "approver_2",
+        actorId: "approver_2",
       }).request;
     }
   }
@@ -365,22 +448,43 @@ export function applyConcurrentApprovals(
 export function canEditRequest(request: PaymentRequest, role: AppRole, userId: string): boolean {
   return (
     request.status === "drafted" &&
-    request.initiator_id === userId &&
-    (role === "initiator" || role === "admin")
+    request.requestor_id === userId &&
+    canActAsRequestor(role)
   );
+}
+
+export function canCancelRequest(
+  request: PaymentRequest,
+  role: AppRole,
+  userId: string,
+): boolean {
+  if (request.status === "paid" || request.status === "filed" || request.status === "cancelled") {
+    return false;
+  }
+  if (role === "admin") {
+    return (
+      request.status === "drafted" ||
+      request.status === "submitted" ||
+      request.status === "fully_approved"
+    );
+  }
+  if (role === "requestor" && request.requestor_id === userId) {
+    return request.status === "drafted" || request.status === "submitted";
+  }
+  return false;
 }
 
 export function queueFilter(
   status: RequestStatus,
   role: AppRole,
-  fredStatus?: LaneStatus,
-  antonStatus?: LaneStatus,
+  approver1Status?: LaneStatus,
+  approver2Status?: LaneStatus,
 ): boolean {
-  if (role === "approver_fred") {
-    return status === "submitted" && (fredStatus ?? "pending") === "pending";
+  if (role === "approver_1") {
+    return status === "submitted" && (approver1Status ?? "pending") === "pending";
   }
-  if (role === "approver_anton") {
-    return status === "submitted" && (antonStatus ?? "pending") === "pending";
+  if (role === "approver_2") {
+    return status === "submitted" && (approver2Status ?? "pending") === "pending";
   }
   if (role === "finance") return status === "fully_approved";
   if (role === "admin") return status === "paid";

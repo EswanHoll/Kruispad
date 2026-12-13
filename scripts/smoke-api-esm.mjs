@@ -30,12 +30,17 @@ const GRAPH_FILES = [
   "api/admin/inviteLogic.ts",
   "api/admin/registrations.ts",
   "api/admin/registrationLogic.ts",
+  "api/cron/reminders.ts",
+  "api/cron/remindersLogic.ts",
   "api/_adminAuth.ts",
   "api/_env.ts",
   "api/_sendgrid.ts",
   "api/_supabaseAdmin.ts",
   "src/lib/emailActions.ts",
+  "src/lib/emailTemplates.ts",
   "src/lib/types.ts",
+  "src/lib/uploadLimits.ts",
+  "src/lib/reminders.ts",
 ];
 
 /** Clear Supabase env so handler status codes are deterministic in CI and locally. */
@@ -94,6 +99,15 @@ const HANDLER_SMOKES = [
     cases: [
       { method: "GET", expectStatuses: [405] },
       { method: "POST", body: {}, expectStatuses: [401] },
+    ],
+  },
+  {
+    entry: "api/cron/reminders.js",
+    cases: [
+      { method: "PUT", expectStatuses: [405] },
+      // No CRON_SECRET → 503; with wrong bearer would be 401 (assert before supabase).
+      { method: "GET", expectStatuses: [503, 401] },
+      { method: "POST", body: {}, expectStatuses: [503, 401] },
     ],
   },
 ];

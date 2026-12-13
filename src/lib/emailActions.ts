@@ -2,13 +2,13 @@ import type { WorkflowAction } from "./types.js";
 
 /** Actions that may be minted for email deep links. */
 export const EMAIL_ACTIONS = [
-  "fred_approve",
-  "fred_decline",
-  "anton_approve",
-  "anton_decline",
+  "approver_1_approve",
+  "approver_1_decline",
+  "approver_2_approve",
+  "approver_2_decline",
   "finance_pay",
   "finance_decline",
-  "print_document",
+  "file_document",
 ] as const satisfies readonly WorkflowAction[];
 
 export type EmailAction = (typeof EMAIL_ACTIONS)[number];
@@ -18,22 +18,26 @@ export function isEmailAction(action: string): action is EmailAction {
 }
 
 export function actionRequiresReason(action: EmailAction): boolean {
-  return action === "fred_decline" || action === "anton_decline" || action === "finance_decline";
+  return (
+    action === "approver_1_decline" ||
+    action === "approver_2_decline" ||
+    action === "finance_decline"
+  );
 }
 
 export function actionButtonLabel(action: EmailAction): string {
   switch (action) {
-    case "fred_approve":
-    case "anton_approve":
+    case "approver_1_approve":
+    case "approver_2_approve":
       return "Approve";
-    case "fred_decline":
-    case "anton_decline":
+    case "approver_1_decline":
+    case "approver_2_decline":
     case "finance_decline":
       return "Decline";
     case "finance_pay":
       return "Mark Paid";
-    case "print_document":
-      return "Mark Printed";
+    case "file_document":
+      return "Mark Filed";
     default: {
       const _x: never = action;
       return _x;

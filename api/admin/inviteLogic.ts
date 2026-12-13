@@ -2,9 +2,9 @@ import type { AdminClient } from "../_supabaseAdmin.js";
 
 export const APP_ROLES = [
   "viewer",
-  "initiator",
-  "approver_fred",
-  "approver_anton",
+  "requestor",
+  "approver_1",
+  "approver_2",
   "finance",
   "admin",
 ] as const;
@@ -39,7 +39,7 @@ export function parseInviteBody(body: unknown): {
   if (!email || !email.includes("@")) {
     throw new Error("invalid_email");
   }
-  const roleRaw = (raw?.role ?? "initiator").trim();
+  const roleRaw = (raw?.role ?? "requestor").trim();
   if (!APP_ROLES.includes(roleRaw as InviteRole)) {
     throw new Error("invalid_role");
   }
@@ -123,6 +123,7 @@ async function ensureProfileForExistingAuthUser(
     email: opts.email,
     full_name: opts.fullName,
     role: opts.role,
+    is_active: true,
   });
   if (insertError) throw new Error(insertError.message);
 

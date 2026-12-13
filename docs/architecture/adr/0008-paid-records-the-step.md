@@ -1,7 +1,7 @@
 # ADR-0008 — Paid records the step and Proof of Payment, not the payment
 
 **Status:** Accepted · **Date:** 2026-12-11 · **Deciders:** Eswan Holl (owner)
-**Linear:** [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1)
+**Linear:** [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1) · [CT-11](https://linear.app/gekkotech/issue/CT-11/kruispad-pay-page-with-required-pop-upload-and-upload-limits)
 
 ## Context
 

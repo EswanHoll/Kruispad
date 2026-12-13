@@ -1,12 +1,31 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { actionRequiresReason, isEmailAction } from "../src/lib/emailActions.js";
+import {
+  countByKind,
+  MAX_POP_ATTACHMENTS,
+  validateUploadFile,
+} from "../src/lib/uploadLimits.js";
 import { kruispadNotifySecret } from "./_env.js";
 import { apiOrigin, createAdminClient } from "./_supabaseAdmin.js";
 
 /**
- * GET  ?token=… → peek token + request summary (no login)
- * POST { token, reason? } → execute_email_action (same apply_* RPCs, channel=email_link)
+ * GET  ?token=… → peek token + request summary + attachments (no login)
+ * POST { token, reason? } → execute_email_action
+ * POST { token, step: "prepare_pop", fileName, contentType, byteSize }
+ *      → signed upload URL for Proof of Payment (finance_pay only)
+ * POST { token, step: "confirm_pop", storagePath, fileName, contentType, byteSize }
+ *      → register POP via service-role RPC (finance_pay only)
  */
+
+type ActionBody = {
+  token?: string;
+  reason?: string;
+  step?: "prepare_pop" | "confirm_pop" | "execute";
+  fileName?: string;
+  contentType?: string;
+  byteSize?: number;
+  storagePath?: string;
+};
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   let supabase;
@@ -36,7 +55,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const { data: attachments } = await supabase
       .from("request_attachments")
-      .select("id,file_name,storage_path,content_type,byte_size")
+      .select("id,file_name,storage_path,content_type,byte_size,attachment_kind")
       .eq("request_id", row.request_id);
 
     const files = [];
@@ -48,13 +67,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         file_name: att.file_name,
         content_type: att.content_type,
         byte_size: att.byte_size,
+        attachment_kind: att.attachment_kind ?? "request",
         url: signed.data?.signedUrl ?? null,
       });
     }
 
+    const counts = countByKind(
+      (attachments ?? []).map((a) => ({
+        kind: (a.attachment_kind as "request" | "pop" | null) ?? "request",
+      })),
+    );
+
     res.status(200).json({
       action: row.action,
       requiresReason: isEmailAction(row.action) ? actionRequiresReason(row.action) : false,
+      requiresPop: row.action === "finance_pay",
+      popCount: counts.pop,
+      maxPopAttachments: MAX_POP_ATTACHMENTS,
       expiresAt: row.expires_at,
       usedAt: row.used_at,
       recipientName: row.recipient_name,
@@ -73,10 +102,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   if (req.method === "POST") {
-    const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as {
-      token?: string;
-      reason?: string;
-    };
+    const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as ActionBody;
     if (!body.token) {
       res.status(400).json({ error: "missing_token" });
       return;
@@ -102,9 +128,112 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       res.status(409).json({ error: "token_expired" });
       return;
     }
+
+    // --- POP upload steps (CT-11 / ADR-0007 Finance Pay page) ---
+    if (body.step === "prepare_pop" || body.step === "confirm_pop") {
+      if (peekRow.action !== "finance_pay") {
+        res.status(400).json({ error: "pop_only_for_finance_pay" });
+        return;
+      }
+
+      const { data: existing } = await supabase
+        .from("request_attachments")
+        .select("attachment_kind")
+        .eq("request_id", peekRow.request_id);
+      const counts = countByKind(
+        (existing ?? []).map((a) => ({
+          kind: (a.attachment_kind as "request" | "pop" | null) ?? "request",
+        })),
+      );
+
+      const contentType = body.contentType ?? "";
+      const byteSize = Number(body.byteSize ?? 0);
+      const fileName = (body.fileName ?? "").trim();
+      if (!fileName) {
+        res.status(400).json({ error: "file_name_required" });
+        return;
+      }
+
+      const check = validateUploadFile({
+        contentType,
+        byteSize,
+        kind: "pop",
+        existingRequestCount: counts.request,
+        existingPopCount: counts.pop,
+      });
+      if (!check.ok) {
+        res.status(400).json({ error: check.error });
+        return;
+      }
+
+      if (body.step === "prepare_pop") {
+        const safeName = fileName.replace(/[^\w.-]+/g, "_");
+        const storagePath = `${peekRow.recipient_id}/${peekRow.request_id}/pop-${crypto.randomUUID()}-${safeName}`;
+        const { data: signed, error: signError } = await supabase.storage
+          .from("kruispad-attachments")
+          .createSignedUploadUrl(storagePath);
+        if (signError || !signed) {
+          res.status(500).json({ error: signError?.message ?? "signed_upload_failed" });
+          return;
+        }
+        res.status(200).json({
+          ok: true,
+          storagePath,
+          token: signed.token,
+          path: signed.path,
+          signedUrl: signed.signedUrl,
+        });
+        return;
+      }
+
+      // confirm_pop
+      const storagePath = (body.storagePath ?? "").trim();
+      if (!storagePath.startsWith(`${peekRow.recipient_id}/${peekRow.request_id}/`)) {
+        res.status(400).json({ error: "invalid_storage_path" });
+        return;
+      }
+
+      const { data: registered, error: regError } = await supabase.rpc(
+        "register_attachment_for_actor",
+        {
+          p_actor: peekRow.recipient_id,
+          p_request_id: peekRow.request_id,
+          p_storage_path: storagePath,
+          p_file_name: fileName,
+          p_content_type: contentType,
+          p_byte_size: byteSize,
+          p_kind: "pop",
+          p_channel: "email_link",
+        },
+      );
+      if (regError) {
+        res.status(400).json({ error: regError.message });
+        return;
+      }
+      res.status(200).json({ ok: true, attachment: registered });
+      return;
+    }
+
+    // --- Execute action (default) ---
     if (actionRequiresReason(peekRow.action) && !body.reason?.trim()) {
       res.status(400).json({ error: "decline_reason_required" });
       return;
+    }
+
+    if (peekRow.action === "finance_pay") {
+      const { data: existing } = await supabase
+        .from("request_attachments")
+        .select("attachment_kind")
+        .eq("request_id", peekRow.request_id);
+      const counts = countByKind(
+        (existing ?? []).map((a) => ({
+          kind: (a.attachment_kind as "request" | "pop" | null) ?? "request",
+        })),
+      );
+      if (counts.pop < 1) {
+        res.status(400).json({ error: "pop_required" });
+        return;
+      }
     }
 
     const { data, error } = await supabase.rpc("execute_email_action", {
@@ -116,12 +245,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
 
-    // Fan-out next notifications (same as in-app transitions).
     const result = data as { id: string; status: string };
-    const notifyAction =
-      peekRow.action === "fred_approve" || peekRow.action === "anton_approve"
-        ? peekRow.action
-        : peekRow.action;
+    const notifyAction = peekRow.action;
 
     const notifyHeaders: Record<string, string> = {
       "Content-Type": "application/json",
