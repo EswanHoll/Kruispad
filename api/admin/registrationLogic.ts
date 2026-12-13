@@ -1,5 +1,6 @@
 import {
   APP_ROLES,
+  friendlyProvisionError,
   provisionInvitedAccount,
   type InviteRole,
 } from "./inviteLogic.js";
@@ -55,6 +56,8 @@ export type RegistrationDecisionResult =
       role: InviteRole;
       mode: "invite" | "recovery";
       emailSent: boolean;
+      /** True when this call found an already-approved row and skipped re-provision. */
+      idempotent?: boolean;
     }
   | { ok: true; action: "decline"; email: string };
 
@@ -64,6 +67,7 @@ type RegistrationRow = {
   full_name: string;
   note: string;
   status: string;
+  assigned_role: InviteRole | null;
 };
 
 export async function decideRegistrationRequest(
@@ -72,7 +76,7 @@ export async function decideRegistrationRequest(
 ): Promise<RegistrationDecisionResult> {
   const { data: row, error } = await deps.admin
     .from("registration_requests")
-    .select("id,email,full_name,note,status")
+    .select("id,email,full_name,note,status,assigned_role")
     .eq("id", input.id)
     .maybeSingle();
 
@@ -80,11 +84,11 @@ export async function decideRegistrationRequest(
   if (!row) throw new Error("not_found");
 
   const request = row as RegistrationRow;
-  if (request.status !== "pending") {
-    throw new Error("not_pending");
-  }
 
   if (input.action === "decline") {
+    if (request.status !== "pending") {
+      throw new Error("not_pending");
+    }
     const { error: updateError } = await deps.admin
       .from("registration_requests")
       .update({
@@ -104,39 +108,101 @@ export async function decideRegistrationRequest(
     return { ok: true, action: "decline", email: request.email };
   }
 
-  const provisioned = await provisionInvitedAccount(
-    {
-      admin: deps.admin,
-      redirectTo: deps.redirectTo,
-      recordInvite: deps.recordInvite,
-    },
-    {
+  // Approve — idempotent: already approved → success without re-email.
+  if (request.status === "approved") {
+    const role = (request.assigned_role ?? input.role) as InviteRole;
+    return {
+      ok: true,
+      action: "approve",
       email: request.email,
-      fullName: request.full_name,
-      role: input.role,
-    },
-  );
+      role,
+      mode: "invite",
+      emailSent: false,
+      idempotent: true,
+    };
+  }
 
-  const { error: approveError } = await deps.admin
+  if (request.status !== "pending") {
+    throw new Error("not_pending");
+  }
+
+  // Claim pending → approved before provisioning so concurrent Approves
+  // cannot double-send. Roll back to pending if provision fails.
+  const reviewedAt = new Date().toISOString();
+  const { data: claimed, error: claimError } = await deps.admin
     .from("registration_requests")
     .update({
       status: "approved",
       assigned_role: input.role,
       reviewed_by: deps.reviewerId,
-      reviewed_at: new Date().toISOString(),
+      reviewed_at: reviewedAt,
     })
     .eq("id", request.id)
-    .eq("status", "pending");
-  if (approveError) throw new Error(approveError.message);
+    .eq("status", "pending")
+    .select("id,email,full_name,assigned_role")
+    .maybeSingle();
 
-  return {
-    ok: true,
-    action: "approve",
-    email: provisioned.email,
-    role: provisioned.role,
-    mode: provisioned.mode,
-    emailSent: provisioned.emailSent,
-  };
+  if (claimError) throw new Error(claimError.message);
+
+  if (!claimed) {
+    const { data: raced } = await deps.admin
+      .from("registration_requests")
+      .select("id,email,status,assigned_role")
+      .eq("id", request.id)
+      .maybeSingle();
+    if (raced && (raced as RegistrationRow).status === "approved") {
+      const role = ((raced as RegistrationRow).assigned_role ?? input.role) as InviteRole;
+      return {
+        ok: true,
+        action: "approve",
+        email: (raced as RegistrationRow).email,
+        role,
+        mode: "invite",
+        emailSent: false,
+        idempotent: true,
+      };
+    }
+    throw new Error("not_pending");
+  }
+
+  try {
+    const provisioned = await provisionInvitedAccount(
+      {
+        admin: deps.admin,
+        redirectTo: deps.redirectTo,
+        recordInvite: deps.recordInvite,
+      },
+      {
+        email: request.email,
+        fullName: request.full_name,
+        role: input.role,
+      },
+    );
+
+    return {
+      ok: true,
+      action: "approve",
+      email: provisioned.email,
+      role: provisioned.role,
+      mode: provisioned.mode,
+      emailSent: provisioned.emailSent,
+    };
+  } catch (err) {
+    await deps.admin
+      .from("registration_requests")
+      .update({
+        status: "pending",
+        assigned_role: null,
+        reviewed_by: null,
+        reviewed_at: null,
+      })
+      .eq("id", request.id)
+      .eq("status", "approved")
+      .eq("reviewed_at", reviewedAt);
+
+    const message = err instanceof Error ? err.message : "decision_failed";
+    throw new Error(friendlyProvisionError(message));
+  }
 }
 
 async function sendDeclineEmail(

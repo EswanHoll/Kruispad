@@ -203,6 +203,7 @@ describe("registration decisions", () => {
                   full_name: "Wait",
                   note: "",
                   status: "pending",
+                  assigned_role: null,
                 },
                 error: null,
               }),
@@ -220,5 +221,273 @@ describe("registration decisions", () => {
     });
     expect(result).toEqual({ ok: true, action: "decline", email: "wait@example.com" });
     expect(deps.recordInvite).not.toHaveBeenCalled();
+  });
+
+  it("returns idempotent success when already approved (no re-provision)", async () => {
+    const recordInvite = vi.fn();
+    const deps: RegistrationDecisionDeps = {
+      reviewerId: "admin-1",
+      redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
+      appBaseUrl: "https://app.kruispadhazeldean.co.za",
+      recordInvite,
+      admin: {
+        from: vi.fn(() => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: "r1",
+                  email: "done@example.com",
+                  full_name: "Done",
+                  note: "",
+                  status: "approved",
+                  assigned_role: "requestor",
+                },
+                error: null,
+              }),
+            }),
+          }),
+        })),
+        auth: { admin: { createUser: vi.fn(), generateLink: vi.fn(), inviteUserByEmail: vi.fn() } },
+      } as unknown as RegistrationDecisionDeps["admin"],
+    };
+
+    const result = await decideRegistrationRequest(deps, {
+      id: "r1",
+      action: "approve",
+      role: "requestor",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      action: "approve",
+      email: "done@example.com",
+      emailSent: false,
+      idempotent: true,
+    });
+    expect(recordInvite).not.toHaveBeenCalled();
+  });
+
+  it("approves a brand-new user via createUser + generateLink (no inviteUserByEmail)", async () => {
+    const createUser = vi.fn().mockResolvedValue({
+      data: { user: { id: "u-new" } },
+      error: null,
+    });
+    const generateLink = vi.fn().mockResolvedValue({
+      data: {
+        user: { id: "u-new" },
+        properties: { action_link: "https://example.com/set#tok" },
+      },
+      error: null,
+    });
+    const inviteUserByEmail = vi.fn();
+    const resetPasswordForEmail = vi.fn();
+    const recordInvite = vi.fn().mockResolvedValue(undefined);
+
+    let selectCalls = 0;
+    const from = vi.fn((table: string) => {
+      if (table === "registration_requests") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: vi.fn().mockImplementation(async () => {
+                selectCalls += 1;
+                return {
+                  data: {
+                    id: "r-new",
+                    email: "fresh@example.com",
+                    full_name: "Fresh",
+                    note: "",
+                    status: "pending",
+                    assigned_role: null,
+                  },
+                  error: null,
+                };
+              }),
+            }),
+          }),
+          update: () => ({
+            eq: () => ({
+              eq: () => ({
+                select: () => ({
+                  maybeSingle: vi.fn().mockResolvedValue({
+                    data: {
+                      id: "r-new",
+                      email: "fresh@example.com",
+                      full_name: "Fresh",
+                      assigned_role: "requestor",
+                    },
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "profiles") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+            }),
+          }),
+          insert: vi.fn().mockResolvedValue({ error: null }),
+        };
+      }
+      if (table === "invites") {
+        return {
+          update: () => ({
+            eq: () => ({
+              is: vi.fn().mockResolvedValue({ error: null }),
+            }),
+          }),
+        };
+      }
+      return {};
+    });
+
+    // Patch sendgrid path by stubbing env — provision uses sendSimpleMail which no-ops without keys.
+    const deps: RegistrationDecisionDeps = {
+      reviewerId: "admin-1",
+      redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
+      appBaseUrl: "https://app.kruispadhazeldean.co.za",
+      recordInvite,
+      admin: {
+        from,
+        auth: {
+          admin: { createUser, generateLink, inviteUserByEmail },
+          resetPasswordForEmail,
+        },
+      } as unknown as RegistrationDecisionDeps["admin"],
+    };
+
+    const result = await decideRegistrationRequest(deps, {
+      id: "r-new",
+      action: "approve",
+      role: "requestor",
+    });
+
+    expect(createUser).toHaveBeenCalled();
+    expect(generateLink).toHaveBeenCalled();
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+    expect(resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(recordInvite).toHaveBeenCalledWith("fresh@example.com", "Fresh", "requestor");
+    expect(result).toMatchObject({
+      ok: true,
+      action: "approve",
+      email: "fresh@example.com",
+      mode: "invite",
+    });
+    expect(selectCalls).toBeGreaterThanOrEqual(1);
+  });
+
+  it("approves when Auth user already exists (recovery path, no SMTP cooldown APIs)", async () => {
+    const createUser = vi.fn().mockResolvedValue({
+      data: { user: null },
+      error: { message: "User already registered" },
+    });
+    const generateLink = vi.fn().mockResolvedValue({
+      data: {
+        user: { id: "u-exist" },
+        properties: { action_link: "https://example.com/set#tok" },
+      },
+      error: null,
+    });
+    const inviteUserByEmail = vi.fn();
+    const resetPasswordForEmail = vi.fn();
+    const recordInvite = vi.fn().mockResolvedValue(undefined);
+    const profileUpdateEq = vi.fn().mockResolvedValue({ error: null });
+
+    const from = vi.fn((table: string) => {
+      if (table === "registration_requests") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  id: "r-exist",
+                  email: "exist@example.com",
+                  full_name: "Exist",
+                  note: "",
+                  status: "pending",
+                  assigned_role: null,
+                },
+                error: null,
+              }),
+            }),
+          }),
+          update: () => ({
+            eq: () => ({
+              eq: () => ({
+                select: () => ({
+                  maybeSingle: vi.fn().mockResolvedValue({
+                    data: {
+                      id: "r-exist",
+                      email: "exist@example.com",
+                      full_name: "Exist",
+                      assigned_role: "finance",
+                    },
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "profiles") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: "u-exist" },
+                error: null,
+              }),
+            }),
+          }),
+          update: () => ({ eq: profileUpdateEq }),
+        };
+      }
+      if (table === "invites") {
+        return {
+          update: () => ({
+            eq: () => ({
+              is: vi.fn().mockResolvedValue({ error: null }),
+            }),
+          }),
+        };
+      }
+      return {};
+    });
+
+    const deps: RegistrationDecisionDeps = {
+      reviewerId: "admin-1",
+      redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
+      appBaseUrl: "https://app.kruispadhazeldean.co.za",
+      recordInvite,
+      admin: {
+        from,
+        auth: {
+          admin: { createUser, generateLink, inviteUserByEmail },
+          resetPasswordForEmail,
+        },
+      } as unknown as RegistrationDecisionDeps["admin"],
+    };
+
+    const result = await decideRegistrationRequest(deps, {
+      id: "r-exist",
+      action: "approve",
+      role: "finance",
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      action: "approve",
+      mode: "recovery",
+      email: "exist@example.com",
+    });
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+    expect(resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(profileUpdateEq).toHaveBeenCalled();
   });
 });

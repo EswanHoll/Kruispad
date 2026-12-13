@@ -15,5 +15,6 @@ export const API = {
   invite: "/api/admin/invite",
   register: "/api/register",
   registrations: "/api/admin/registrations",
+  removeUser: "/api/admin/remove-user",
   cronReminders: "/api/cron/reminders",
 } as const;

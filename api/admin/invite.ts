@@ -1,7 +1,11 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { assertAdminCaller, createUserScopedClient } from "../_adminAuth.js";
 import { appBaseUrl, createAdminClient } from "../_supabaseAdmin.js";
-import { parseInviteBody, provisionInvitedAccount } from "./inviteLogic.js";
+import {
+  friendlyProvisionError,
+  parseInviteBody,
+  provisionInvitedAccount,
+} from "./inviteLogic.js";
 
 /**
  * POST /api/admin/invite
@@ -63,9 +67,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
     res.status(200).json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "invite_failed";
-    if (message === "supabase_not_configured") {
-      res.status(503).json({ error: message });
+    const raw = err instanceof Error ? err.message : "invite_failed";
+    const message = friendlyProvisionError(raw);
+    if (raw === "supabase_not_configured") {
+      res.status(503).json({ error: raw });
       return;
     }
     res.status(400).json({ error: message });

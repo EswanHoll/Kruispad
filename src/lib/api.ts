@@ -189,6 +189,58 @@ export async function decideRegistration(
   return body;
 }
 
+export type RemoveUserResult =
+  | {
+      ok: true;
+      outcome: "deleted";
+      userId: string;
+      email: string;
+      fullName: string;
+    }
+  | {
+      ok: true;
+      outcome: "deactivated";
+      userId: string;
+      email: string;
+      fullName: string;
+      reason: string;
+    };
+
+function mapRemoveUserError(code: string | undefined, status: number): string {
+  switch (code) {
+    case "cannot_remove_self":
+      return "You cannot remove your own account.";
+    case "cannot_remove_last_admin":
+      return "Cannot remove the last active admin.";
+    case "not_found":
+      return "User not found.";
+    case "forbidden":
+      return "Admin access required.";
+    default:
+      return code ?? `Remove failed (${status})`;
+  }
+}
+
+/** Admin remove: hard-delete unused accounts, or deactivate when history exists. */
+export async function removeUser(userId: string): Promise<RemoveUserResult> {
+  const token = await adminBearerToken();
+  const res = await fetch(API.removeUser, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ userId }),
+  });
+  const body = (await res.json().catch(() => ({}))) as RemoveUserResult & {
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(mapRemoveUserError(body.error, res.status));
+  }
+  return body;
+}
+
 export async function createRequest(input: PaymentRequestInput): Promise<PaymentRequest> {
   const { data, error } = await supabase.rpc("create_payment_request", {
     p_date_requested: input.date_requested,

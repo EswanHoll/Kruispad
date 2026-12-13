@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { useAuth } from "@/auth/useAuth";
 import {
   decideRegistration,
   inviteUser,
   listPendingRegistrations,
   listProfiles,
+  removeUser,
   setUserRole,
 } from "@/lib/api";
 import { formatSast } from "@/lib/format";
@@ -13,6 +15,7 @@ import { ROLE_LABELS, type AppRole, type Profile, type RegistrationRequest } fro
 const ROLES = Object.keys(ROLE_LABELS) as AppRole[];
 
 export function UsersPage() {
+  const { profile: me } = useAuth();
   const [rows, setRows] = useState<Profile[]>([]);
   const [pending, setPending] = useState<RegistrationRequest[]>([]);
   const [approveRoles, setApproveRoles] = useState<Record<string, AppRole>>({});
@@ -21,6 +24,9 @@ export function UsersPage() {
   const [role, setRole] = useState<AppRole>("requestor");
   const [busy, setBusy] = useState(false);
   const [decisionBusy, setDecisionBusy] = useState<string | null>(null);
+  const [removeBusy, setRemoveBusy] = useState<string | null>(null);
+
+  const activeAdminCount = rows.filter((r) => r.role === "admin" && r.is_active).length;
 
   const reload = useCallback(async () => {
     const [profiles, registrations] = await Promise.all([
@@ -64,7 +70,7 @@ export function UsersPage() {
       const result = await inviteUser(email.trim(), fullName.trim(), role);
       toast.success(
         result.mode === "recovery"
-          ? "Invite saved — existing account emailed a password-reset link"
+          ? "Invite saved — existing account emailed a set-password link"
           : "Invite sent — they got an email to set their password",
       );
       setEmail("");
@@ -86,7 +92,7 @@ export function UsersPage() {
       if (result.action === "approve") {
         toast.success(
           result.mode === "recovery"
-            ? `Approved ${result.email} — password-reset link sent`
+            ? `Approved ${result.email} — set-password link sent`
             : `Approved ${result.email} as ${ROLE_LABELS[result.role]} — set-password email sent`,
         );
       } else {
@@ -97,6 +103,52 @@ export function UsersPage() {
       toast.error(err instanceof Error ? err.message : "Decision failed");
     } finally {
       setDecisionBusy(null);
+    }
+  }
+
+  function canRemove(row: Profile): { ok: true } | { ok: false; reason: string } {
+    if (!me || row.id === me.id) {
+      return { ok: false, reason: "You cannot remove your own account" };
+    }
+    if (row.role === "admin" && row.is_active && activeAdminCount <= 1) {
+      return { ok: false, reason: "Cannot remove the last active admin" };
+    }
+    return { ok: true };
+  }
+
+  async function onRemove(row: Profile) {
+    const gate = canRemove(row);
+    if (!gate.ok) {
+      toast.error(gate.reason);
+      return;
+    }
+
+    const label = `${row.full_name || "User"} <${row.email}>`;
+    const confirmed = window.confirm(
+      [
+        `Remove ${label}?`,
+        "",
+        "• Permanent delete if they have no payment/audit history (Auth user removed so the email can be re-invited).",
+        "• Deactivate if they have history (preserves audit trail; they cannot sign in).",
+        "",
+        "This cannot be undone from the UI.",
+      ].join("\n"),
+    );
+    if (!confirmed) return;
+
+    setRemoveBusy(row.id);
+    try {
+      const result = await removeUser(row.id);
+      if (result.outcome === "deleted") {
+        toast.success(`Deleted ${result.email}`);
+      } else {
+        toast.success(`${result.email} deactivated — ${result.reason}`);
+      }
+      await reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Remove failed");
+    } finally {
+      setRemoveBusy(null);
     }
   }
 
@@ -228,28 +280,47 @@ export function UsersPage() {
             <tr>
               <th>Name</th>
               <th>Email</th>
+              <th>Status</th>
               <th>Role</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td>{row.full_name}</td>
-                <td>{row.email}</td>
-                <td>
-                  <select
-                    value={row.role}
-                    onChange={(e) => void onRoleChange(row.id, e.target.value as AppRole)}
-                  >
-                    {ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {ROLE_LABELS[r]}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-              </tr>
-            ))}
+            {rows.map((row) => {
+              const gate = canRemove(row);
+              const removing = removeBusy === row.id;
+              return (
+                <tr key={row.id}>
+                  <td>{row.full_name}</td>
+                  <td>{row.email}</td>
+                  <td>{row.is_active ? "Active" : "Inactive"}</td>
+                  <td>
+                    <select
+                      value={row.role}
+                      disabled={!row.is_active}
+                      onChange={(e) => void onRoleChange(row.id, e.target.value as AppRole)}
+                    >
+                      {ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {ROLE_LABELS[r]}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={!gate.ok || removing}
+                      title={gate.ok ? "Delete or deactivate this user" : gate.reason}
+                      onClick={() => void onRemove(row)}
+                    >
+                      {removing ? "…" : "Remove"}
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

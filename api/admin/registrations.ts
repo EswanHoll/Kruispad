@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { assertAdminCaller, createUserScopedClient } from "../_adminAuth.js";
 import { appBaseUrl, createAdminClient } from "../_supabaseAdmin.js";
+import { friendlyProvisionError } from "./inviteLogic.js";
 import {
   decideRegistrationRequest,
   parseRegistrationDecisionBody,
@@ -68,13 +69,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
     res.status(200).json(result);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "decision_failed";
-    if (message === "supabase_not_configured") {
-      res.status(503).json({ error: message });
+    const raw = err instanceof Error ? err.message : "decision_failed";
+    const message = friendlyProvisionError(raw);
+    if (raw === "supabase_not_configured") {
+      res.status(503).json({ error: raw });
       return;
     }
-    if (message === "not_found") {
-      res.status(404).json({ error: message });
+    if (raw === "not_found") {
+      res.status(404).json({ error: raw });
       return;
     }
     res.status(400).json({ error: message });

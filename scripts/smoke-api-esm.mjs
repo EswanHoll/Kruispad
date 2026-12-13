@@ -30,6 +30,8 @@ const GRAPH_FILES = [
   "api/admin/inviteLogic.ts",
   "api/admin/registrations.ts",
   "api/admin/registrationLogic.ts",
+  "api/admin/remove-user.ts",
+  "api/admin/removeUserLogic.ts",
   "api/cron/reminders.ts",
   "api/cron/remindersLogic.ts",
   "api/notifyLogic.ts",
@@ -100,6 +102,13 @@ const HANDLER_SMOKES = [
   },
   {
     entry: "api/admin/registrations.js",
+    cases: [
+      { method: "GET", expectStatuses: [405] },
+      { method: "POST", body: {}, expectStatuses: [401] },
+    ],
+  },
+  {
+    entry: "api/admin/remove-user.js",
     cases: [
       { method: "GET", expectStatuses: [405] },
       { method: "POST", body: {}, expectStatuses: [401] },

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  AUTH_EMAIL_RATE_LIMIT_MESSAGE,
+  friendlyProvisionError,
   isAlreadyRegisteredError,
+  isAuthEmailRateLimitError,
   normalizeInviteEmail,
   parseInviteBody,
   provisionInvitedAccount,
@@ -37,6 +40,18 @@ describe("invite helpers", () => {
     expect(isAlreadyRegisteredError("email_exists")).toBe(true);
     expect(isAlreadyRegisteredError("rate limited")).toBe(false);
   });
+
+  it("maps Supabase Auth email cooldown to a friendly message", () => {
+    expect(
+      isAuthEmailRateLimitError(
+        "For security purposes, you can only request this after 59 seconds.",
+      ),
+    ).toBe(true);
+    expect(friendlyProvisionError("For security purposes, you can only request this after 59 seconds.")).toBe(
+      AUTH_EMAIL_RATE_LIMIT_MESSAGE,
+    );
+    expect(friendlyProvisionError("smtp_not_configured")).toBe("smtp_not_configured");
+  });
 });
 
 describe("password rules", () => {
@@ -52,18 +67,69 @@ describe("API paths", () => {
   });
 });
 
+function mockAdminFrom(handlers: {
+  profilesSelect?: unknown;
+  profilesInsert?: { error: null | { message: string } };
+  profilesUpdate?: { error: null | { message: string } };
+}) {
+  return vi.fn((table: string) => {
+    if (table === "profiles") {
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: handlers.profilesSelect ?? null,
+              error: null,
+            }),
+          }),
+        }),
+        insert: vi.fn().mockResolvedValue(handlers.profilesInsert ?? { error: null }),
+        update: () => ({
+          eq: vi.fn().mockResolvedValue(handlers.profilesUpdate ?? { error: null }),
+        }),
+      };
+    }
+    if (table === "invites") {
+      return {
+        update: () => ({
+          eq: () => ({
+            is: vi.fn().mockResolvedValue({ error: null }),
+          }),
+        }),
+      };
+    }
+    return {};
+  });
+}
+
 describe("provisionInvitedAccount", () => {
-  it("invites a new Auth user after recording the invite", async () => {
+  it("creates a new Auth user and sends SendGrid via generateLink (no inviteUserByEmail)", async () => {
     const recordInvite = vi.fn().mockResolvedValue(undefined);
-    const inviteUserByEmail = vi.fn().mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+    const createUser = vi.fn().mockResolvedValue({
+      data: { user: { id: "u-new" } },
+      error: null,
+    });
+    const generateLink = vi.fn().mockResolvedValue({
+      data: {
+        user: { id: "u-new" },
+        properties: { action_link: "https://example.com/set-password#token=abc" },
+      },
+      error: null,
+    });
+    const inviteUserByEmail = vi.fn();
+    const resetPasswordForEmail = vi.fn();
+    const sendMail = vi.fn().mockResolvedValue(true);
+
     const deps: InviteDeps = {
       recordInvite,
       redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
+      sendMail,
       admin: {
         auth: {
-          admin: { inviteUserByEmail },
-          resetPasswordForEmail: vi.fn(),
+          admin: { createUser, generateLink, inviteUserByEmail },
+          resetPasswordForEmail,
         },
+        from: mockAdminFrom({ profilesSelect: null }),
       } as unknown as InviteDeps["admin"],
     };
 
@@ -74,10 +140,24 @@ describe("provisionInvitedAccount", () => {
     });
 
     expect(recordInvite).toHaveBeenCalledWith("new@example.com", "New User", "requestor");
-    expect(inviteUserByEmail).toHaveBeenCalledWith("new@example.com", {
-      redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
-      data: { full_name: "New User" },
+    expect(createUser).toHaveBeenCalledWith({
+      email: "new@example.com",
+      email_confirm: true,
+      user_metadata: { full_name: "New User" },
     });
+    expect(generateLink).toHaveBeenCalledWith({
+      type: "recovery",
+      email: "new@example.com",
+      options: { redirectTo: "https://app.kruispadhazeldean.co.za/set-password" },
+    });
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+    expect(resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "new@example.com",
+        subject: expect.stringContaining("invited"),
+      }),
+    );
     expect(result).toEqual({
       ok: true,
       email: "new@example.com",
@@ -87,39 +167,56 @@ describe("provisionInvitedAccount", () => {
     });
   });
 
-  it("falls back to recovery + profile ensure when Auth user already exists", async () => {
+  it("reuses existing Auth user, activates profile, SendGrid recovery (no resetPasswordForEmail)", async () => {
     const recordInvite = vi.fn().mockResolvedValue(undefined);
-    const inviteUserByEmail = vi
+    const createUser = vi
       .fn()
-      .mockResolvedValue({ data: null, error: { message: "User already registered" } });
+      .mockResolvedValue({ data: { user: null }, error: { message: "User already registered" } });
     const generateLink = vi.fn().mockResolvedValue({
-      data: { user: { id: "existing-user" } },
+      data: {
+        user: { id: "existing-user" },
+        properties: { action_link: "https://example.com/set-password#token=xyz" },
+      },
       error: null,
     });
-    const resetPasswordForEmail = vi.fn().mockResolvedValue({ data: {}, error: null });
-    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-    const insert = vi.fn().mockResolvedValue({ error: null });
-    const updateEq = vi.fn().mockReturnValue({ is: vi.fn().mockResolvedValue({ error: null }) });
-    const update = vi.fn().mockReturnValue({ eq: updateEq });
+    const inviteUserByEmail = vi.fn();
+    const resetPasswordForEmail = vi.fn();
+    const sendMail = vi.fn().mockResolvedValue(true);
+    const updateEq = vi.fn().mockResolvedValue({ error: null });
 
     const from = vi.fn((table: string) => {
       if (table === "profiles") {
         return {
           select: () => ({
-            eq: () => ({ maybeSingle }),
+            eq: () => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: { id: "existing-user" },
+                error: null,
+              }),
+            }),
           }),
-          insert,
+          update: () => ({ eq: updateEq }),
         };
       }
-      return { update };
+      if (table === "invites") {
+        return {
+          update: () => ({
+            eq: () => ({
+              is: vi.fn().mockResolvedValue({ error: null }),
+            }),
+          }),
+        };
+      }
+      return {};
     });
 
     const deps: InviteDeps = {
       recordInvite,
       redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
+      sendMail,
       admin: {
         auth: {
-          admin: { inviteUserByEmail, generateLink },
+          admin: { createUser, generateLink, inviteUserByEmail },
           resetPasswordForEmail,
         },
         from,
@@ -133,31 +230,35 @@ describe("provisionInvitedAccount", () => {
     });
 
     expect(generateLink).toHaveBeenCalled();
-    expect(insert).toHaveBeenCalledWith({
-      id: "existing-user",
-      email: "old@example.com",
-      full_name: "Old User",
-      role: "finance",
-      is_active: true,
-    });
-    expect(resetPasswordForEmail).toHaveBeenCalledWith("old@example.com", {
-      redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
-    });
+    expect(updateEq).toHaveBeenCalledWith("id", "existing-user");
+    expect(inviteUserByEmail).not.toHaveBeenCalled();
+    expect(resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "old@example.com",
+        subject: expect.stringContaining("password"),
+      }),
+    );
     expect(result.mode).toBe("recovery");
     expect(result.emailSent).toBe(true);
   });
 
-  it("surfaces non-duplicate invite errors", async () => {
+  it("surfaces non-duplicate createUser errors (friendly rate-limit mapping)", async () => {
     const deps: InviteDeps = {
       recordInvite: vi.fn().mockResolvedValue(undefined),
       redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
       admin: {
         auth: {
           admin: {
-            inviteUserByEmail: vi
-              .fn()
-              .mockResolvedValue({ data: null, error: { message: "smtp_not_configured" } }),
+            createUser: vi.fn().mockResolvedValue({
+              data: { user: null },
+              error: {
+                message: "For security purposes, you can only request this after 59 seconds.",
+              },
+            }),
+            inviteUserByEmail: vi.fn(),
           },
+          resetPasswordForEmail: vi.fn(),
         },
       } as unknown as InviteDeps["admin"],
     };
@@ -168,6 +269,6 @@ describe("provisionInvitedAccount", () => {
         fullName: "X",
         role: "admin",
       }),
-    ).rejects.toThrow("smtp_not_configured");
+    ).rejects.toThrow(AUTH_EMAIL_RATE_LIMIT_MESSAGE);
   });
 });
