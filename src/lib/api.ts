@@ -1,3 +1,5 @@
+import { mapCreatePaymentRequestError } from "./createRequestGuard";
+import { buildNotifyInit, safeAwaitNotify } from "./notifyClient";
 import { API } from "./paths";
 import { supabase } from "./supabase";
 import type {
@@ -195,7 +197,7 @@ export async function createRequest(input: PaymentRequestInput): Promise<Payment
     p_description: input.description,
     p_amount: input.amount,
   });
-  if (error) throw error;
+  if (error) throw mapCreatePaymentRequestError(error.message);
   return data as PaymentRequest;
 }
 
@@ -353,7 +355,8 @@ export async function transition(
   const { data, error } = await supabase.rpc(fn, args);
   if (error) throw error;
 
-  // Fire-and-forget notification; failures must not roll back the transition.
+  // Await notify so the serverless function runs before the tab navigates away.
+  // Failures must not roll back the transition.
   const { data: sessionData } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
   const notifyHeaders: Record<string, string> = {
@@ -362,11 +365,9 @@ export async function transition(
   if (accessToken) {
     notifyHeaders.Authorization = `Bearer ${accessToken}`;
   }
-  void fetch(API.notify, {
-    method: "POST",
-    headers: notifyHeaders,
-    body: JSON.stringify({ requestId, action }),
-  }).catch(() => undefined);
+  await safeAwaitNotify((signal) =>
+    fetch(API.notify, buildNotifyInit({ requestId, action }, notifyHeaders, signal)),
+  );
 
   return data as PaymentRequest;
 }

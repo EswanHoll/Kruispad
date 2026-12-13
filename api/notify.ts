@@ -11,6 +11,7 @@ import {
   buildPlainSummary,
   type EmailAttachment,
 } from "../src/lib/emailTemplates.js";
+import { filterActiveProfiles, profilesByActiveRole } from "../src/lib/notifyRecipients.js";
 import { sendgridApiKeyEnv, sendgridFromEnv } from "./_env.js";
 import {
   appBaseUrl,
@@ -29,6 +30,7 @@ type ProfileRow = {
   email: string;
   full_name: string;
   role: string;
+  is_active?: boolean | null;
 };
 
 type AttachmentRow = {
@@ -102,17 +104,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
+  // MED-1: never email inactive profiles (match cron/reminders.ts).
   const [{ data: requestor }, { data: roleProfiles }, { data: attachments }] = await Promise.all([
-    supabase.from("profiles").select("*").eq("id", request.requestor_id).maybeSingle(),
     supabase
       .from("profiles")
       .select("*")
+      .eq("id", request.requestor_id)
+      .eq("is_active", true)
+      .maybeSingle(),
+    supabase
+      .from("profiles")
+      .select("*")
+      .eq("is_active", true)
       .in("role", ["approver_1", "approver_2", "finance", "admin"]),
     supabase.from("request_attachments").select("storage_path,file_name").eq("request_id", request.id),
   ]);
 
-  const byRole = (role: string) =>
-    ((roleProfiles ?? []) as ProfileRow[]).filter((p) => p.role === role);
+  const activeRoleProfiles = filterActiveProfiles((roleProfiles ?? []) as ProfileRow[]);
+  const byRole = (role: string) => profilesByActiveRole(activeRoleProfiles, role);
 
   const base = appBaseUrl();
   const appLink = `${base}/requests/${request.id}`;

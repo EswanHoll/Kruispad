@@ -41,6 +41,9 @@ const GRAPH_FILES = [
   "src/lib/types.ts",
   "src/lib/uploadLimits.ts",
   "src/lib/reminders.ts",
+  "src/lib/actionLinkStatus.ts",
+  "src/lib/notifyClient.ts",
+  "src/lib/notifyRecipients.ts",
 ];
 
 /** Clear Supabase env so handler status codes are deterministic in CI and locally. */

@@ -1,5 +1,10 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import {
+  actionLinkStatusCopy,
+  resolveActionLinkStatus,
+} from "../src/lib/actionLinkStatus.js";
 import { actionRequiresReason, isEmailAction } from "../src/lib/emailActions.js";
+import { buildNotifyInit, safeAwaitNotify } from "../src/lib/notifyClient.js";
 import {
   countByKind,
   MAX_POP_ATTACHMENTS,
@@ -78,6 +83,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       })),
     );
 
+    const linkStatus = resolveActionLinkStatus({
+      usedAt: row.used_at,
+      expiresAt: row.expires_at,
+      action: row.action,
+      requestStatus: row.status,
+    });
+    const statusCopy = actionLinkStatusCopy(linkStatus);
+
     res.status(200).json({
       action: row.action,
       requiresReason: isEmailAction(row.action) ? actionRequiresReason(row.action) : false,
@@ -86,6 +99,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       maxPopAttachments: MAX_POP_ATTACHMENTS,
       expiresAt: row.expires_at,
       usedAt: row.used_at,
+      linkStatus,
+      linkStatusTitle: statusCopy.title,
+      linkStatusBody: statusCopy.body,
       recipientName: row.recipient_name,
       request: {
         id: row.request_id,
@@ -248,6 +264,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const result = data as { id: string; status: string };
     const notifyAction = peekRow.action;
 
+    // HIGH-1: await notify on Vercel serverless — never fire-and-forget.
     const notifyHeaders: Record<string, string> = {
       "Content-Type": "application/json",
     };
@@ -255,13 +272,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (notifySecret) {
       notifyHeaders["x-kruispad-notify-secret"] = notifySecret;
     }
-    void fetch(`${apiOrigin()}/api/notify`, {
-      method: "POST",
-      headers: notifyHeaders,
-      body: JSON.stringify({ requestId: result.id, action: notifyAction }),
-    }).catch(() => undefined);
+    const notifyResult = await safeAwaitNotify((signal) =>
+      fetch(
+        `${apiOrigin()}/api/notify`,
+        buildNotifyInit(
+          { requestId: result.id, action: notifyAction },
+          notifyHeaders,
+          signal,
+        ),
+      ),
+    );
 
-    res.status(200).json({ ok: true, request: data });
+    res.status(200).json({
+      ok: true,
+      request: data,
+      notified: notifyResult.ok,
+      ...(notifyResult.ok ? {} : { notifyError: notifyResult.error }),
+    });
     return;
   }
 

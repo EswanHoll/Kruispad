@@ -2,16 +2,11 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/auth/useAuth";
+import { mapLoginErrorMessage } from "@/lib/loginErrors";
 import { APP_BASENAME } from "@/lib/paths";
 import { supabase } from "@/lib/supabase";
 
 type Mode = "password" | "magic";
-
-function inviteOnlyMessage(message: string): string {
-  return /signups not allowed|user not found|unable to validate|invalid login/i.test(message)
-    ? "No invite for this email. Ask an admin to invite you first."
-    : message;
-}
 
 export function LoginPage() {
   const { session, profile, configured, signIn } = useAuth();
@@ -36,7 +31,7 @@ export function LoginPage() {
       toast.success("Signed in");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not sign in";
-      toast.error(inviteOnlyMessage(message));
+      toast.error(mapLoginErrorMessage(message, "password"));
     } finally {
       setBusy(false);
     }
@@ -61,7 +56,7 @@ export function LoginPage() {
       toast.success("Magic link sent — check your email");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not send magic link";
-      toast.error(inviteOnlyMessage(message));
+      toast.error(mapLoginErrorMessage(message, "magic"));
     } finally {
       setBusy(false);
     }

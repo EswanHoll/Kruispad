@@ -12,6 +12,7 @@ import {
   transition,
   uploadAttachment,
 } from "@/lib/api";
+import { formatFileSize } from "@/lib/format";
 import type { PaymentType, RequestAttachment } from "@/lib/types";
 
 const empty = {
@@ -201,7 +202,7 @@ export function RequestFormPage() {
               .filter((a) => a.attachment_kind !== "pop")
               .map((a) => (
                 <li key={a.id}>
-                  {a.file_name} ({Math.round(a.byte_size / 1024)} KB)
+                  {a.file_name} ({formatFileSize(a.byte_size)})
                 </li>
               ))}
           </ul>

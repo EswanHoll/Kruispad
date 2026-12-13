@@ -137,7 +137,8 @@ async function notifyAdminsOfRegistration(
   const { data: admins } = await deps.admin
     .from("profiles")
     .select("email,full_name")
-    .eq("role", "admin");
+    .eq("role", "admin")
+    .eq("is_active", true);
 
   const recipients = ((admins ?? []) as { email: string; full_name: string }[])
     .map((a) => a.email)

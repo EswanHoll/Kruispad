@@ -12,7 +12,11 @@ import {
   type RequestAttachment,
   type WorkflowAction,
 } from "@/lib/types";
-import { MAX_POP_ATTACHMENTS, MAX_UPLOAD_BYTES } from "@/lib/uploadLimits";
+import {
+  MAX_POP_ATTACHMENTS,
+  MAX_UPLOAD_BYTES,
+  validatePopSelection,
+} from "@/lib/uploadLimits";
 import { canCancelRequest, canEditRequest } from "@/lib/workflow";
 import { supabase } from "@/lib/supabase";
 
@@ -49,6 +53,15 @@ export function RequestDetailPage() {
       toast.error(action === "admin_note" ? "Note is required" : "Decline reason is required");
       return;
     }
+    if (action === "finance_pay") {
+      if (
+        !window.confirm(
+          "Mark this payment as paid? This cannot be undone from the app (Paid is one-way).",
+        )
+      ) {
+        return;
+      }
+    }
     setBusy(true);
     try {
       await transition(action, id, reason.trim() || undefined);
@@ -73,9 +86,19 @@ export function RequestDetailPage() {
 
   async function onPopUpload(fileList: FileList | null) {
     if (!fileList?.length || !id || !user) return;
+    const existingPop = attachments.filter((a) => a.attachment_kind === "pop").length;
+    const files = Array.from(fileList);
+    const selection = validatePopSelection({
+      selectedCount: files.length,
+      existingPopCount: existingPop,
+    });
+    if (!selection.ok) {
+      toast.error(selection.error);
+      return;
+    }
     setBusy(true);
     try {
-      for (const file of Array.from(fileList)) {
+      for (const file of files) {
         await uploadAttachment(id, user.id, file, "pop");
       }
       toast.success("Proof of Payment uploaded");

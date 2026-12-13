@@ -28,6 +28,9 @@ const GRAPH_FILES = [
   "src/lib/types.ts",
   "src/lib/uploadLimits.ts",
   "src/lib/reminders.ts",
+  "src/lib/actionLinkStatus.ts",
+  "src/lib/notifyClient.ts",
+  "src/lib/notifyRecipients.ts",
 ];
 
 const RELATIVE_IMPORT_RE =
