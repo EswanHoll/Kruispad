@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/auth/useAuth";
 import { StatusBadge } from "@/components/StatusBadge";
+import { TabularNum } from "@/components/TabularNum";
 import { getRequest, listAttachments, listAudit, transition, uploadAttachment } from "@/lib/api";
 import { formatSast, formatZar } from "@/lib/format";
 import {
@@ -124,7 +125,7 @@ export function RequestDetailPage() {
           <h1 style={{ margin: 0 }}>{request.beneficiary_name}</h1>
           <p style={{ margin: "0.35rem 0 0" }}>
             <StatusBadge status={request.status} /> · {PAYMENT_TYPE_LABELS[request.payment_type]} ·{" "}
-            {formatZar(Number(request.amount))}
+            <TabularNum>{formatZar(Number(request.amount))}</TabularNum>
           </p>
         </div>
         {editable && (

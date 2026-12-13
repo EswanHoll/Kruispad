@@ -246,7 +246,9 @@ export function ActionPage() {
             </p>
             <p>{terminal.body}</p>
             {terminalSummary ? (
-              <p style={{ fontSize: "0.9rem", color: "var(--kp-ink)" }}>{terminalSummary}</p>
+              <p className="tabular-num" style={{ fontSize: "0.9rem", color: "var(--kp-ink)" }}>
+                {terminalSummary}
+              </p>
             ) : null}
             <Link className="btn btn-secondary" to="/login">
               Magic link sign-in (optional)
@@ -279,7 +281,7 @@ export function ActionPage() {
               <h2 style={{ marginTop: 0 }}>
                 {preview.request.beneficiary_name?.trim() || "Payment request"}
               </h2>
-              {usableSummary ? <p>{usableSummary}</p> : null}
+              {usableSummary ? <p className="tabular-num">{usableSummary}</p> : null}
               {preview.request.description ? (
                 <div dangerouslySetInnerHTML={{ __html: preview.request.description }} />
               ) : null}
@@ -317,7 +319,12 @@ export function ActionPage() {
                       <li>None yet — required before Mark Paid</li>
                     )}
                     {popUploaded > popAttachments.length && (
-                      <li>{popUploaded - popAttachments.length} newly uploaded this session</li>
+                      <li>
+                        <span className="tabular-num">
+                          {popUploaded - popAttachments.length}
+                        </span>{" "}
+                        newly uploaded this session
+                      </li>
                     )}
                   </ul>
                 </>

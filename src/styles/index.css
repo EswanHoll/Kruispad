@@ -78,6 +78,18 @@ select {
   font: inherit;
 }
 
+/*
+  Financial figures + KPI/metric counts: body sans with fixed-width digits.
+  Never use --font-display (Baskervville) on amounts or metric numbers.
+  Declared after `font: inherit` so amount inputs keep tabular figures.
+*/
+.tabular-num {
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  font-feature-settings: "tnum" 1;
+}
+
 .app-shell {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
@@ -491,7 +503,11 @@ select {
 }
 
 .stat .value {
-  font-family: var(--font-display);
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  font-weight: 600;
+  letter-spacing: 0;
   font-size: 2rem;
   color: var(--kp-navy);
 }

@@ -7,6 +7,7 @@ import {
   type DashboardStats,
   type StuckRequestRow,
 } from "@/lib/api";
+import { TabularNum } from "@/components/TabularNum";
 import { formatZar } from "@/lib/format";
 import { STATUS_LABELS } from "@/lib/types";
 
@@ -43,15 +44,17 @@ export function DashboardPage() {
       <div className="stat-grid">
         <div className="stat">
           <div>Pending for you</div>
-          <div className="value">{stats?.pending ?? "—"}</div>
+          <div className="value tabular-num">{stats?.pending ?? "—"}</div>
         </div>
         <div className="stat">
           <div>Approved this month</div>
-          <div className="value">{stats?.approvedThisMonth ?? "—"}</div>
+          <div className="value tabular-num">{stats?.approvedThisMonth ?? "—"}</div>
         </div>
         <div className="stat">
           <div>Total paid spend</div>
-          <div className="value">{stats ? formatZar(stats.totalSpendZar) : "—"}</div>
+          <div className="value tabular-num">
+            {stats ? formatZar(stats.totalSpendZar) : "—"}
+          </div>
           <div style={{ fontSize: "0.85rem", marginTop: "0.35rem", opacity: 0.85 }}>
             recorded, not reconciled
           </div>
@@ -72,9 +75,11 @@ export function DashboardPage() {
               {stuck.map((row) => (
                 <li key={row.id}>
                   <Link to={`/requests/${row.id}`}>
-                    {row.beneficiary_name} — {formatZar(row.amount)}
+                    {row.beneficiary_name} —{" "}
+                    <TabularNum>{formatZar(row.amount)}</TabularNum>
                   </Link>{" "}
-                  · {STATUS_LABELS[row.status]} · {row.days_waiting} days
+                  · {STATUS_LABELS[row.status]} ·{" "}
+                  <TabularNum>{row.days_waiting}</TabularNum> days
                 </li>
               ))}
             </ul>
