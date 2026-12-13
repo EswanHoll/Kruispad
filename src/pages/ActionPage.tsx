@@ -238,7 +238,7 @@ export function ActionPage() {
   if (unusable && !done) {
     return (
       <div className="login-hero">
-        <div className="login-card rise" style={{ width: "min(560px, 100%)" }}>
+        <div className="login-card action-card rise">
           <h1>Kruispad</h1>
           <div className="panel" role="status">
             <p style={{ fontWeight: 700, marginTop: 0, color: "var(--kp-danger)" }}>
@@ -261,7 +261,7 @@ export function ActionPage() {
 
   return (
     <div className="login-hero">
-      <div className="login-card rise" style={{ width: "min(560px, 100%)" }}>
+      <div className="login-card action-card rise">
         <h1>Kruispad</h1>
         <p style={{ marginTop: 0, fontWeight: 600, color: "var(--kp-teal)" }}>
           Hello {preview.recipientName || "there"} — confirm <strong>{label}</strong>

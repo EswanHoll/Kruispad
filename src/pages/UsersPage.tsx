@@ -117,7 +117,7 @@ export function UsersPage() {
         {pending.length === 0 ? (
           <p style={{ marginBottom: 0, color: "var(--kp-ink)" }}>No pending access requests.</p>
         ) : (
-          <div style={{ overflowX: "auto" }}>
+          <div className="table-scroll">
             <table className="table">
               <thead>
                 <tr>
@@ -222,7 +222,7 @@ export function UsersPage() {
         </button>
       </form>
 
-      <div className="panel" style={{ overflowX: "auto" }}>
+      <div className="panel table-scroll">
         <table className="table">
           <thead>
             <tr>
