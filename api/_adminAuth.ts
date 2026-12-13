@@ -16,7 +16,19 @@ export type AdminCaller = {
 };
 
 /**
- * Require a Bearer JWT whose `kruispad.profiles` row has role `admin`.
+ * Match live DB `kruispad.is_admin()`: active admin only.
+ * Deactivated admins must not use service-role admin APIs.
+ */
+export function assertActiveAdminProfile(
+  profile: { role?: string | null; is_active?: boolean | null } | null | undefined,
+): void {
+  if (!profile || profile.role !== "admin" || profile.is_active !== true) {
+    throw new Error("forbidden");
+  }
+}
+
+/**
+ * Require a Bearer JWT whose `kruispad.profiles` row is an *active* admin.
  */
 export async function assertAdminCaller(req: VercelRequest): Promise<AdminCaller> {
   const auth = headerValue(req, "authorization");
@@ -32,12 +44,11 @@ export async function assertAdminCaller(req: VercelRequest): Promise<AdminCaller
 
   const { data: profile, error: profileError } = await admin
     .from("profiles")
-    .select("role")
+    .select("role,is_active")
     .eq("id", data.user.id)
     .maybeSingle();
-  if (profileError || !profile || profile.role !== "admin") {
-    throw new Error("forbidden");
-  }
+  if (profileError) throw new Error("forbidden");
+  assertActiveAdminProfile(profile);
 
   return {
     userId: data.user.id,
