@@ -1,10 +1,12 @@
 import {
   APP_ROLES,
   assertOnboardingMailReady,
+  emptyProvisionProgress,
   friendlyProvisionError,
   provisionInvitedAccount,
   rollbackProvisionedAccount,
   type InviteRole,
+  type ProfileSnapshot,
 } from "./inviteLogic.js";
 import type { AdminClient } from "../_supabaseAdmin.js";
 import { brandedHtml, sendSimpleMail } from "../_sendgrid.js";
@@ -172,11 +174,7 @@ export async function decideRegistrationRequest(
     throw new Error("not_pending");
   }
 
-  const progress = {
-    userId: null as string | null,
-    createdAuthUser: false,
-    profileExisted: false,
-  };
+  const progress = emptyProvisionProgress();
 
   try {
     const provisioned = await provisionInvitedAccount(
@@ -211,6 +209,9 @@ export async function decideRegistrationRequest(
       userId: progress.userId,
       createdAuthUser: progress.createdAuthUser,
       profileExisted: progress.profileExisted,
+      profileSnapshot: progress.profileSnapshot,
+      wasBanned: progress.wasBanned,
+      banLifted: progress.banLifted,
     });
 
     const message = err instanceof Error ? err.message : "decision_failed";
@@ -231,6 +232,9 @@ export async function rollbackApproveClaim(
     userId: string | null;
     createdAuthUser: boolean;
     profileExisted: boolean;
+    profileSnapshot?: ProfileSnapshot | null;
+    wasBanned?: boolean;
+    banLifted?: boolean;
   },
 ): Promise<void> {
   await admin
@@ -253,6 +257,9 @@ export async function rollbackApproveClaim(
       userId: opts.userId,
       createdAuthUser: opts.createdAuthUser,
       profileExisted: opts.profileExisted,
+      profileSnapshot: opts.profileSnapshot ?? null,
+      wasBanned: opts.wasBanned ?? false,
+      banLifted: opts.banLifted ?? false,
     });
   } else {
     // Best-effort invite cleanup when provision never returned an id.

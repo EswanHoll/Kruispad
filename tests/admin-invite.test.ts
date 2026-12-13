@@ -155,7 +155,13 @@ describe("provisionInvitedAccount", () => {
       skipMailReadyAssert: true,
       admin: {
         auth: {
-          admin: { createUser, generateLink, inviteUserByEmail, updateUserById },
+          admin: {
+            createUser,
+            generateLink,
+            inviteUserByEmail,
+            updateUserById,
+            getUserById: vi.fn().mockResolvedValue({ data: { user: { id: "u-new" } }, error: null }),
+          },
           resetPasswordForEmail,
         },
         from: mockAdminFrom({ profilesSelect: null }),
@@ -224,7 +230,13 @@ describe("provisionInvitedAccount", () => {
           select: () => ({
             eq: () => ({
               maybeSingle: vi.fn().mockResolvedValue({
-                data: { id: "existing-user" },
+                data: {
+                  id: "existing-user",
+                  email: "old@example.com",
+                  full_name: "Old User",
+                  role: "requestor",
+                  is_active: true,
+                },
                 error: null,
               }),
             }),
@@ -251,7 +263,16 @@ describe("provisionInvitedAccount", () => {
       skipMailReadyAssert: true,
       admin: {
         auth: {
-          admin: { createUser, generateLink, inviteUserByEmail, updateUserById },
+          admin: {
+            createUser,
+            generateLink,
+            inviteUserByEmail,
+            updateUserById,
+            getUserById: vi.fn().mockResolvedValue({
+              data: { user: { id: "existing-user", banned_until: null } },
+              error: null,
+            }),
+          },
           resetPasswordForEmail,
         },
         from,
@@ -296,6 +317,7 @@ describe("provisionInvitedAccount", () => {
               error: null,
             }),
             updateUserById: vi.fn().mockResolvedValue({ data: {}, error: null }),
+            getUserById: vi.fn().mockResolvedValue({ data: { user: { id: "u1" } }, error: null }),
             inviteUserByEmail: vi.fn(),
           },
           resetPasswordForEmail: vi.fn(),

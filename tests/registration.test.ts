@@ -417,7 +417,13 @@ describe("registration decisions", () => {
       admin: {
         from,
         auth: {
-          admin: { createUser, generateLink, inviteUserByEmail, updateUserById },
+          admin: {
+            createUser,
+            generateLink,
+            inviteUserByEmail,
+            updateUserById,
+            getUserById: vi.fn().mockResolvedValue({ data: { user: { id: "u-new" } }, error: null }),
+          },
           resetPasswordForEmail,
         },
       } as unknown as RegistrationDecisionDeps["admin"],
@@ -506,7 +512,13 @@ describe("registration decisions", () => {
           select: () => ({
             eq: () => ({
               maybeSingle: vi.fn().mockResolvedValue({
-                data: { id: "u-exist" },
+                data: {
+                  id: "u-exist",
+                  email: "exist@example.com",
+                  full_name: "Exist",
+                  role: "requestor",
+                  is_active: true,
+                },
                 error: null,
               }),
             }),
@@ -535,7 +547,16 @@ describe("registration decisions", () => {
       admin: {
         from,
         auth: {
-          admin: { createUser, generateLink, inviteUserByEmail, updateUserById },
+          admin: {
+            createUser,
+            generateLink,
+            inviteUserByEmail,
+            updateUserById,
+            getUserById: vi.fn().mockResolvedValue({
+              data: { user: { id: "u-exist", banned_until: null } },
+              error: null,
+            }),
+          },
           resetPasswordForEmail,
         },
       } as unknown as RegistrationDecisionDeps["admin"],
@@ -670,6 +691,10 @@ describe("registration decisions", () => {
             generateLink,
             deleteUser,
             updateUserById,
+            getUserById: vi.fn().mockResolvedValue({
+              data: { user: { id: "u-roll" } },
+              error: null,
+            }),
             inviteUserByEmail: vi.fn(),
           },
         },

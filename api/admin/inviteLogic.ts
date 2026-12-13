@@ -106,12 +106,38 @@ export function requireAppBaseUrl(): string {
   return base;
 }
 
+/** Pre-mutation snapshot of an existing profiles row (for exact restore on rollback). */
+export type ProfileSnapshot = {
+  email: string;
+  full_name: string;
+  role: string;
+  is_active: boolean;
+};
+
 /** Mutable progress for post-failure rollback (registration approve). */
 export type ProvisionProgress = {
   userId: string | null;
   createdAuthUser: boolean;
+  /** Set *before* any profile write when a row already exists. */
   profileExisted: boolean;
+  /** Exact pre-write profile values when profileExisted. */
+  profileSnapshot: ProfileSnapshot | null;
+  /** True when Auth user had an active ban before we lifted it. */
+  wasBanned: boolean;
+  /** True after we successfully called ban_duration: "none". */
+  banLifted: boolean;
 };
+
+export function emptyProvisionProgress(): ProvisionProgress {
+  return {
+    userId: null,
+    createdAuthUser: false,
+    profileExisted: false,
+    profileSnapshot: null,
+    wasBanned: false,
+    banLifted: false,
+  };
+}
 
 export type InviteDeps = {
   /** Record/upsert pending invite via admin_invite_user (caller JWT). */
@@ -142,11 +168,7 @@ export async function provisionInvitedAccount(
     assertOnboardingMailReady();
   }
 
-  const progress = deps.progress ?? {
-    userId: null,
-    createdAuthUser: false,
-    profileExisted: false,
-  };
+  const progress = deps.progress ?? emptyProvisionProgress();
 
   const { email, fullName, role } = input;
   await deps.recordInvite(email, fullName, role);
@@ -179,13 +201,13 @@ export async function provisionInvitedAccount(
     progress.userId = actionLink.userId;
   }
 
-  const { profileExisted } = await ensureActiveProfile(deps.admin, {
+  await ensureActiveProfile(deps.admin, {
     userId: progress.userId,
     email,
     fullName,
     role,
+    progress,
   });
-  progress.profileExisted = profileExisted;
 
   const emailSent = await sendOnboardingEmail(
     {
@@ -216,7 +238,7 @@ export async function provisionInvitedAccount(
  * Undo provision side-effects after a failed Approve/invite.
  * - Auth user created here → delete profile + Auth user
  * - Existing Auth, new profile → delete profile
- * - Existing Auth + existing profile we activated → deactivate again
+ * - Existing profile → restore exact pre-write snapshot (+ re-ban if we lifted one)
  * - Always clear the invite row for this email
  */
 export async function rollbackProvisionedAccount(
@@ -226,21 +248,45 @@ export async function rollbackProvisionedAccount(
     userId: string | null;
     createdAuthUser: boolean;
     profileExisted: boolean;
+    profileSnapshot?: ProfileSnapshot | null;
+    wasBanned?: boolean;
+    banLifted?: boolean;
   },
 ): Promise<void> {
-  const { email, userId, createdAuthUser, profileExisted } = opts;
+  const {
+    email,
+    userId,
+    createdAuthUser,
+    profileExisted,
+    profileSnapshot = null,
+    wasBanned = false,
+    banLifted = false,
+  } = opts;
 
   if (userId) {
     if (createdAuthUser || !profileExisted) {
+      // Only delete profiles created in this call (or Auth users we just created).
       await admin.from("profiles").delete().eq("id", userId);
-    } else {
+    } else if (profileSnapshot) {
       await admin
         .from("profiles")
         .update({
-          is_active: false,
+          email: profileSnapshot.email,
+          full_name: profileSnapshot.full_name,
+          role: profileSnapshot.role,
+          is_active: profileSnapshot.is_active,
           updated_at: new Date().toISOString(),
         })
         .eq("id", userId);
+
+      if (banLifted && wasBanned) {
+        const { error: banError } = await admin.auth.admin.updateUserById(userId, {
+          ban_duration: "876600h",
+        });
+        if (banError && !/not\s*found|user not found/i.test(banError.message)) {
+          throw new Error(banError.message);
+        }
+      }
     }
 
     if (createdAuthUser) {
@@ -283,20 +329,74 @@ async function generateSetPasswordLink(
   return { userId, actionLink };
 }
 
+/** True when Auth user currently has an active ban (`banned_until` in the future). */
+export function isAuthUserCurrentlyBanned(
+  user: { banned_until?: string | null } | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  const until = user?.banned_until;
+  if (!until) return false;
+  const ts = Date.parse(until);
+  return Number.isFinite(ts) && ts > nowMs;
+}
+
 export async function ensureActiveProfile(
   admin: AdminClient,
-  opts: { userId: string; email: string; fullName: string; role: InviteRole },
-): Promise<{ profileExisted: boolean }> {
+  opts: {
+    userId: string;
+    email: string;
+    fullName: string;
+    role: InviteRole;
+    /** When provided, snapshot + flags are written *before* any profile/ban mutation. */
+    progress?: ProvisionProgress;
+  },
+): Promise<{ profileExisted: boolean; profileSnapshot: ProfileSnapshot | null }> {
   const { data: existing, error: selectError } = await admin
     .from("profiles")
-    .select("id")
+    .select("id,email,full_name,role,is_active")
     .eq("id", opts.userId)
     .maybeSingle();
   if (selectError) throw new Error(selectError.message);
 
-  const profileExisted = Boolean(existing);
+  const row = existing as
+    | {
+        id: string;
+        email: string;
+        full_name: string;
+        role: string;
+        is_active: boolean;
+      }
+    | null;
 
-  if (existing) {
+  const profileExisted = Boolean(row);
+  const profileSnapshot: ProfileSnapshot | null = row
+    ? {
+        email: row.email,
+        full_name: row.full_name,
+        role: row.role,
+        is_active: row.is_active,
+      }
+    : null;
+
+  // Record existence + snapshot *before* any write so mid-call failures restore correctly.
+  if (opts.progress) {
+    opts.progress.profileExisted = profileExisted;
+    opts.progress.profileSnapshot = profileSnapshot;
+  }
+
+  // Snapshot ban state before lifting (only meaningful for existing Auth users).
+  const { data: authData, error: authLookupError } = await admin.auth.admin.getUserById(
+    opts.userId,
+  );
+  if (authLookupError && !/not\s*found|user not found/i.test(authLookupError.message)) {
+    throw new Error(authLookupError.message);
+  }
+  const wasBanned = isAuthUserCurrentlyBanned(authData?.user ?? null);
+  if (opts.progress) {
+    opts.progress.wasBanned = wasBanned;
+  }
+
+  if (row) {
     const { error: updateError } = await admin
       .from("profiles")
       .update({
@@ -326,6 +426,9 @@ export async function ensureActiveProfile(
   if (unbanError && !/not\s*found|user not found/i.test(unbanError.message)) {
     throw new Error(unbanError.message);
   }
+  if (opts.progress) {
+    opts.progress.banLifted = true;
+  }
 
   await admin
     .from("invites")
@@ -333,7 +436,7 @@ export async function ensureActiveProfile(
     .eq("email", opts.email)
     .is("consumed_at", null);
 
-  return { profileExisted };
+  return { profileExisted, profileSnapshot };
 }
 
 async function sendOnboardingEmail(
