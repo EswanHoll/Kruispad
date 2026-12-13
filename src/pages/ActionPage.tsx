@@ -7,7 +7,10 @@ import {
   type ActionLinkStatus,
 } from "@/lib/actionLinkStatus";
 import { actionButtonLabel, actionRequiresReason, isEmailAction } from "@/lib/emailActions";
-import { formatZar } from "@/lib/format";
+import {
+  terminalRequestSummary,
+  usableRequestSummary,
+} from "@/lib/actionLinkSummary";
 import { API } from "@/lib/paths";
 import {
   MAX_POP_ATTACHMENTS,
@@ -15,7 +18,7 @@ import {
   validatePopSelection,
   validateUploadFile,
 } from "@/lib/uploadLimits";
-import { PAYMENT_TYPE_LABELS, type PaymentType } from "@/lib/types";
+import type { PaymentType } from "@/lib/types";
 
 type Preview = {
   action: string;
@@ -29,14 +32,15 @@ type Preview = {
   linkStatusTitle?: string;
   linkStatusBody?: string;
   recipientName: string;
+  /** Terminal GET /api/action responses omit request details (id + status only). */
   request: {
     id: string;
-    beneficiary_name: string;
-    amount: number;
-    payment_type: PaymentType;
-    description: string;
     status: string;
-    date_requested: string;
+    beneficiary_name?: string | null;
+    amount?: number | null;
+    payment_type?: PaymentType | null;
+    description?: string | null;
+    date_requested?: string | null;
   };
   attachments: {
     file_name: string;
@@ -228,6 +232,8 @@ export function ActionPage() {
   const requestAttachments = preview.attachments.filter((a) => a.attachment_kind !== "pop");
   const popAttachments = preview.attachments.filter((a) => a.attachment_kind === "pop");
   const unusable = terminal.status !== "usable";
+  const terminalSummary = terminalRequestSummary(preview.request);
+  const usableSummary = usableRequestSummary(preview.request);
 
   if (unusable && !done) {
     return (
@@ -239,10 +245,9 @@ export function ActionPage() {
               {terminal.title}
             </p>
             <p>{terminal.body}</p>
-            <p style={{ fontSize: "0.9rem", color: "var(--kp-ink)" }}>
-              {preview.request.beneficiary_name} · {PAYMENT_TYPE_LABELS[preview.request.payment_type]}{" "}
-              · {formatZar(Number(preview.request.amount))}
-            </p>
+            {terminalSummary ? (
+              <p style={{ fontSize: "0.9rem", color: "var(--kp-ink)" }}>{terminalSummary}</p>
+            ) : null}
             <Link className="btn btn-secondary" to="/login">
               Magic link sign-in (optional)
             </Link>
@@ -271,12 +276,13 @@ export function ActionPage() {
         ) : (
           <form onSubmit={onConfirm}>
             <div className="panel" style={{ marginBottom: "1rem" }}>
-              <h2 style={{ marginTop: 0 }}>{preview.request.beneficiary_name}</h2>
-              <p>
-                {PAYMENT_TYPE_LABELS[preview.request.payment_type]} ·{" "}
-                {formatZar(Number(preview.request.amount))} · {preview.request.date_requested}
-              </p>
-              <div dangerouslySetInnerHTML={{ __html: preview.request.description }} />
+              <h2 style={{ marginTop: 0 }}>
+                {preview.request.beneficiary_name?.trim() || "Payment request"}
+              </h2>
+              {usableSummary ? <p>{usableSummary}</p> : null}
+              {preview.request.description ? (
+                <div dangerouslySetInnerHTML={{ __html: preview.request.description }} />
+              ) : null}
               <h3>Request attachments</h3>
               <ul>
                 {requestAttachments.map((a) => (
