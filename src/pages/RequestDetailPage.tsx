@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/auth/useAuth";
 import { StatusBadge } from "@/components/StatusBadge";
-import { getRequest, listAttachments, listAudit, transition } from "@/lib/api";
+import { getRequest, listAttachments, listAudit, transition, uploadAttachment } from "@/lib/api";
 import { formatSast, formatZar } from "@/lib/format";
 import {
   PAYMENT_TYPE_LABELS,
@@ -13,6 +13,7 @@ import {
   type RequestAttachment,
   type WorkflowAction,
 } from "@/lib/types";
+import { MAX_POP_ATTACHMENTS, MAX_UPLOAD_BYTES } from "@/lib/uploadLimits";
 import { canCancelRequest, canEditRequest } from "@/lib/workflow";
 import { isViewer, viewerMaySeeAttachments, viewerMaySeeAudit } from "@/lib/viewerScope";
 import { supabase } from "@/lib/supabase";
@@ -82,6 +83,22 @@ export function RequestDetailPage() {
     window.open(data.signedUrl, "_blank", "noopener,noreferrer");
   }
 
+  async function onPopUpload(fileList: FileList | null) {
+    if (!fileList?.length || !id || !user) return;
+    setBusy(true);
+    try {
+      for (const file of Array.from(fileList)) {
+        await uploadAttachment(id, user.id, file, "pop");
+      }
+      toast.success("Proof of Payment uploaded");
+      await reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!request || !profile || !user) {
     return <p className="panel">Loading…</p>;
   }
@@ -134,16 +151,43 @@ export function RequestDetailPage() {
         )}
         {showAttachments && (
           <>
-            <h3>Attachments</h3>
+            <h3>Request attachments</h3>
             <ul>
-              {attachments.map((a) => (
-                <li key={a.id}>
-                  <button type="button" className="btn btn-ghost" onClick={() => void openFile(a.storage_path)}>
-                    {a.file_name}
-                  </button>
-                </li>
-              ))}
-              {attachments.length === 0 && <li>None</li>}
+              {attachments
+                .filter((a) => a.attachment_kind !== "pop")
+                .map((a) => (
+                  <li key={a.id}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => void openFile(a.storage_path)}
+                    >
+                      {a.file_name}
+                    </button>
+                  </li>
+                ))}
+              {attachments.filter((a) => a.attachment_kind !== "pop").length === 0 && (
+                <li>None</li>
+              )}
+            </ul>
+            <h3>Proof of Payment</h3>
+            <ul>
+              {attachments
+                .filter((a) => a.attachment_kind === "pop")
+                .map((a) => (
+                  <li key={a.id}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => void openFile(a.storage_path)}
+                    >
+                      {a.file_name}
+                    </button>
+                  </li>
+                ))}
+              {attachments.filter((a) => a.attachment_kind === "pop").length === 0 && (
+                <li>None</li>
+              )}
             </ul>
           </>
         )}
@@ -199,7 +243,30 @@ export function RequestDetailPage() {
               )}
             {profile.role === "finance" && full.status === "fully_approved" && (
               <>
-                <button className="btn btn-primary" disabled={busy} onClick={() => void run("finance_pay")}>
+                <div className="field" style={{ width: "100%" }}>
+                  <label htmlFor="pop-upload">
+                    Proof of Payment (required before Mark paid) — PDF, JPG, PNG · max{" "}
+                    {MAX_UPLOAD_BYTES / (1024 * 1024)} MB · up to {MAX_POP_ATTACHMENTS} files
+                  </label>
+                  <input
+                    id="pop-upload"
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                    multiple
+                    disabled={busy}
+                    onChange={(e) => {
+                      void onPopUpload(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
+                <button
+                  className="btn btn-primary"
+                  disabled={
+                    busy || attachments.filter((a) => a.attachment_kind === "pop").length < 1
+                  }
+                  onClick={() => void run("finance_pay")}
+                >
                   Mark paid
                 </button>
                 <button

@@ -13,6 +13,11 @@ import type {
   WorkflowAction,
 } from "./types";
 import {
+  countByKind,
+  type AttachmentKind,
+  validateUploadFile,
+} from "./uploadLimits";
+import {
   redactRequestForRole,
   viewerMaySeeAttachments,
   viewerMaySeeAudit,
@@ -285,11 +290,19 @@ export async function uploadAttachment(
   requestId: string,
   userId: string,
   file: File,
+  kind: AttachmentKind = "request",
 ): Promise<RequestAttachment> {
-  const allowed = ["application/pdf", "image/jpeg", "image/png"];
-  if (!allowed.includes(file.type)) {
-    throw new Error("Only PDF, JPG, and PNG files are accepted");
-  }
+  const existing = await listAttachments(requestId);
+  const counts = countByKind(existing.map((a) => ({ kind: a.attachment_kind })));
+  const check = validateUploadFile({
+    contentType: file.type,
+    byteSize: file.size,
+    kind,
+    existingRequestCount: counts.request,
+    existingPopCount: counts.pop,
+  });
+  if (!check.ok) throw new Error(check.error);
+
   const safeName = file.name.replace(/[^\w.-]+/g, "_");
   const path = `${userId}/${requestId}/${crypto.randomUUID()}-${safeName}`;
   const { error: uploadError } = await supabase.storage
@@ -303,6 +316,7 @@ export async function uploadAttachment(
     p_file_name: file.name,
     p_content_type: file.type,
     p_byte_size: file.size,
+    p_kind: kind,
   });
   if (error) throw error;
   return data as RequestAttachment;
@@ -371,8 +385,52 @@ export async function transition(
 export type DashboardStats = {
   pending: number;
   approvedThisMonth: number;
+  /** Paid + Filed amounts — recorded, not reconciled (ADR-0008). */
   totalSpendZar: number;
 };
+
+export type StuckRequestRow = {
+  id: string;
+  beneficiary_name: string;
+  amount: number;
+  status: PaymentRequest["status"];
+  status_entered_at: string;
+  days_waiting: number;
+};
+
+/** Admin stuck list: open requests waiting ≥7 days (CT-12). */
+export async function listStuckRequests(): Promise<StuckRequestRow[]> {
+  const { data, error } = await supabase
+    .from("payment_requests")
+    .select("id,beneficiary_name,amount,status,status_entered_at,approver_1_status,approver_2_status")
+    .in("status", ["submitted", "fully_approved", "paid"])
+    .order("status_entered_at", { ascending: true });
+  if (error) throw error;
+
+  const now = Date.now();
+  const rows: StuckRequestRow[] = [];
+  for (const raw of data ?? []) {
+    const row = raw as PaymentRequest & {
+      beneficiary_name: string;
+      amount: number;
+    };
+    const entered = new Date(row.status_entered_at).getTime();
+    const days = Math.floor((now - entered) / (24 * 60 * 60 * 1000));
+    if (days < 7) continue;
+    if (row.status === "submitted") {
+      if (row.approver_1_status !== "pending" && row.approver_2_status !== "pending") continue;
+    }
+    rows.push({
+      id: row.id,
+      beneficiary_name: row.beneficiary_name,
+      amount: Number(row.amount),
+      status: row.status,
+      status_entered_at: row.status_entered_at,
+      days_waiting: days,
+    });
+  }
+  return rows;
+}
 
 export async function dashboardStats(
   role: Profile["role"],

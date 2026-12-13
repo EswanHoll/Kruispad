@@ -23,6 +23,7 @@ function baseRequest(overrides: Partial<PaymentRequest> = {}): PaymentRequest {
     description: "Office supplies",
     amount: 1250.5,
     status: "drafted",
+    status_entered_at: NOW,
     approver_1_status: "pending",
     approver_1_action_at: null,
     approver_1_decline_reason: null,
@@ -241,6 +242,7 @@ describe("workflow transitions (CT-9 / CT-10)", () => {
       action: "finance_pay",
       actorRole: "finance",
       actorId: "finance",
+      popCount: 1,
       now: NOW,
     });
     expect(paid.toStatus).toBe("paid");
@@ -255,6 +257,22 @@ describe("workflow transitions (CT-9 / CT-10)", () => {
     });
     expect(filed.toStatus).toBe("filed");
     expect(filed.notify).toBe("filed");
+  });
+
+  it("rejects finance pay without Proof of Payment (CT-11)", () => {
+    expect(() =>
+      applyTransition({
+        request: baseRequest({
+          status: "fully_approved",
+          approver_1_status: "approved",
+          approver_2_status: "approved",
+        }),
+        action: "finance_pay",
+        actorRole: "finance",
+        actorId: "finance",
+        popCount: 0,
+      }),
+    ).toThrow(/Proof of Payment/);
   });
 
   it("Paid is one-way: cannot cancel or return to drafted", () => {

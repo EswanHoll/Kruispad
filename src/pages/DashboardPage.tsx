@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/auth/useAuth";
-import { dashboardStats, type DashboardStats } from "@/lib/api";
+import {
+  dashboardStats,
+  listStuckRequests,
+  type DashboardStats,
+  type StuckRequestRow,
+} from "@/lib/api";
 import { formatZar } from "@/lib/format";
+import { STATUS_LABELS } from "@/lib/types";
 
 export function DashboardPage() {
   const { profile, user } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [stuck, setStuck] = useState<StuckRequestRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -15,6 +22,16 @@ export function DashboardPage() {
       .then(setStats)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : "Failed to load"));
   }, [profile, user]);
+
+  useEffect(() => {
+    if (profile?.role !== "admin") {
+      setStuck([]);
+      return;
+    }
+    void listStuckRequests()
+      .then(setStuck)
+      .catch(() => setStuck([]));
+  }, [profile?.role]);
 
   return (
     <div className="rise">
@@ -35,8 +52,36 @@ export function DashboardPage() {
         <div className="stat">
           <div>Total paid spend</div>
           <div className="value">{stats ? formatZar(stats.totalSpendZar) : "—"}</div>
+          <div style={{ fontSize: "0.85rem", marginTop: "0.35rem", opacity: 0.85 }}>
+            recorded, not reconciled
+          </div>
         </div>
       </div>
+
+      {profile?.role === "admin" && (
+        <section className="panel" style={{ marginTop: "1.5rem" }}>
+          <h2 style={{ marginTop: 0 }}>Stuck list (≥7 days waiting)</h2>
+          <p style={{ marginTop: 0 }}>
+            Open requests waiting on Approver, Finance, or filing. Reminder emails fire at 3 and 7
+            days (once per stage).
+          </p>
+          {stuck.length === 0 ? (
+            <p>No stuck requests.</p>
+          ) : (
+            <ul>
+              {stuck.map((row) => (
+                <li key={row.id}>
+                  <Link to={`/requests/${row.id}`}>
+                    {row.beneficiary_name} — {formatZar(row.amount)}
+                  </Link>{" "}
+                  · {STATUS_LABELS[row.status]} · {row.days_waiting} days
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       <div style={{ marginTop: "1.5rem", display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
         {(profile?.role === "requestor" || profile?.role === "admin") && (
           <Link className="btn btn-primary" to="/requests/new">

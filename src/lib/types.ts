@@ -78,6 +78,8 @@ export interface PaymentRequest {
   description: string;
   amount: number;
   status: RequestStatus;
+  /** When the request entered the current status (reminder / stuck clock). */
+  status_entered_at: string;
   approver_1_status: LaneStatus;
   approver_1_action_at: string | null;
   approver_1_decline_reason: string | null;
@@ -103,6 +105,8 @@ export type PaymentRequestSummary = Pick<
   | "updated_at"
 >;
 
+export type AttachmentKind = "request" | "pop";
+
 export interface RequestAttachment {
   id: string;
   request_id: string;
@@ -111,6 +115,7 @@ export interface RequestAttachment {
   content_type: string;
   byte_size: number;
   uploaded_by: string;
+  attachment_kind: AttachmentKind;
   created_at: string;
 }
 

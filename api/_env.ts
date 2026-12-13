@@ -54,3 +54,11 @@ export function sendgridApiKeyEnv(): string | undefined {
     "SENDGRID_API_KEY",
   );
 }
+
+/**
+ * Vercel Cron shared secret.
+ * Prefer project-scoped name; unsuffixed `CRON_SECRET` is what Vercel injects on cron calls.
+ */
+export function cronSecretEnv(): string | undefined {
+  return env("CRON_SECRET__KRUISPAD", "CRON_SECRET");
+}
