@@ -376,8 +376,8 @@ export async function transition(
   if (accessToken) {
     notifyHeaders.Authorization = `Bearer ${accessToken}`;
   }
-  await safeAwaitNotify(() =>
-    fetch(API.notify, buildNotifyInit({ requestId, action }, notifyHeaders)),
+  await safeAwaitNotify((signal) =>
+    fetch(API.notify, buildNotifyInit({ requestId, action }, notifyHeaders, signal)),
   );
 
   return data as PaymentRequest;

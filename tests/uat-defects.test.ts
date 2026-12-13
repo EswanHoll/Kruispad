@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   actionLooksConsumed,
@@ -11,8 +13,17 @@ import {
 } from "../src/lib/createRequestGuard";
 import { formatFileSize } from "../src/lib/format";
 import { mapLoginErrorMessage } from "../src/lib/loginErrors";
-import { buildNotifyInit, safeAwaitNotify } from "../src/lib/notifyClient";
+import {
+  buildNotifyInit,
+  NOTIFY_TIMEOUT_MS,
+  safeAwaitNotify,
+} from "../src/lib/notifyClient";
 import { filterActiveProfiles, profilesByActiveRole } from "../src/lib/notifyRecipients";
+import {
+  nullRoleSkipsInequalityGuard,
+  nullRoleSkipsNotInGuard,
+  resolveActiveRole,
+} from "../src/lib/roleOf";
 import {
   MAX_POP_ATTACHMENTS,
   validatePopSelection,
@@ -49,12 +60,34 @@ describe("HIGH-1 safeAwaitNotify", () => {
     expect(log).toHaveBeenCalledWith("notify error: fetch failed");
   });
 
-  it("builds a POST notify init payload", () => {
+  it("times out and returns notify_timeout without throwing", async () => {
+    const log = vi.fn();
+    const result = await safeAwaitNotify(
+      (signal) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            const err = new Error("The operation was aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        }),
+      log,
+      25,
+    );
+    expect(result).toEqual({ ok: false, error: "notify_timeout" });
+    expect(log).toHaveBeenCalledWith("notify error: notify_timeout");
+    expect(NOTIFY_TIMEOUT_MS).toBe(8000);
+  });
+
+  it("builds a POST notify init payload with optional signal", () => {
+    const controller = new AbortController();
     const init = buildNotifyInit(
       { requestId: "req-1", action: "finance_pay" },
       { "Content-Type": "application/json", "x-kruispad-notify-secret": "secret" },
+      controller.signal,
     );
     expect(init.method).toBe("POST");
+    expect(init.signal).toBe(controller.signal);
     expect(init.body).toBe(JSON.stringify({ requestId: "req-1", action: "finance_pay" }));
   });
 });
@@ -95,7 +128,7 @@ describe("MED-1 is_active recipient filtering", () => {
   });
 });
 
-describe("MED-2 create_payment_request forbidden mapping", () => {
+describe("MED-2 / MUST-FIX _role_of fail-closed", () => {
   it("maps FK / profile errors to forbidden", () => {
     expect(
       mapCreatePaymentRequestError(
@@ -105,7 +138,7 @@ describe("MED-2 create_payment_request forbidden mapping", () => {
     expect(mapCreatePaymentRequestError("forbidden").message).toBe("forbidden");
   });
 
-  it("rejects missing or inactive creator profiles", () => {
+  it("rejects missing or inactive creator profiles in the client guard", () => {
     expect(() => assertActiveCreatorProfile(null)).toThrow(/forbidden/);
     expect(() =>
       assertActiveCreatorProfile({ role: "requestor", is_active: false }),
@@ -116,6 +149,41 @@ describe("MED-2 create_payment_request forbidden mapping", () => {
     expect(() =>
       assertActiveCreatorProfile({ role: "requestor", is_active: true }),
     ).not.toThrow();
+  });
+
+  it("resolveActiveRole raises forbidden for missing and deactivated profiles", () => {
+    expect(() => resolveActiveRole(null)).toThrow(/forbidden/);
+    expect(() => resolveActiveRole(undefined)).toThrow(/forbidden/);
+    expect(() =>
+      resolveActiveRole({ role: "finance", is_active: false }),
+    ).toThrow(/forbidden/);
+    expect(() => resolveActiveRole({ role: "", is_active: true })).toThrow(/forbidden/);
+    expect(resolveActiveRole({ role: "approver_1", is_active: true })).toBe("approver_1");
+  });
+
+  it("documents why NULL from _role_of is unsafe for <> / not in guards", () => {
+    expect(nullRoleSkipsInequalityGuard(null, "admin")).toBe(true);
+    expect(nullRoleSkipsInequalityGuard("finance", "admin")).toBe(false);
+    expect(nullRoleSkipsNotInGuard(null)).toBe(true);
+    expect(nullRoleSkipsNotInGuard("requestor")).toBe(false);
+  });
+
+  it("migration makes _role_of raise forbidden (not return NULL)", () => {
+    const sql = readFileSync(
+      path.join(
+        process.cwd(),
+        "supabase/migrations/20261213140000_ct14_create_request_no_profile_forbidden.sql",
+      ),
+      "utf8",
+    );
+    expect(sql).toMatch(/create or replace function kruispad\._role_of/i);
+    expect(sql).toMatch(/language plpgsql/i);
+    expect(sql).toMatch(/raise exception 'forbidden'/i);
+    expect(sql).toMatch(/is_active\s*=\s*true/i);
+    // Must not be the fail-open SQL form that only SELECTs and returns NULL.
+    expect(sql).not.toMatch(
+      /create or replace function kruispad\._role_of[\s\S]*?language sql[\s\S]*?select role from kruispad\.profiles/i,
+    );
   });
 });
 

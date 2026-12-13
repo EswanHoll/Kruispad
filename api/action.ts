@@ -272,10 +272,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (notifySecret) {
       notifyHeaders["x-kruispad-notify-secret"] = notifySecret;
     }
-    const notifyResult = await safeAwaitNotify(() =>
+    const notifyResult = await safeAwaitNotify((signal) =>
       fetch(
         `${apiOrigin()}/api/notify`,
-        buildNotifyInit({ requestId: result.id, action: notifyAction }, notifyHeaders),
+        buildNotifyInit(
+          { requestId: result.id, action: notifyAction },
+          notifyHeaders,
+          signal,
+        ),
       ),
     );
 
