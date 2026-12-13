@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { runNotify, releaseNotifyClaim } from "../api/notify";
+import { escapeHtml } from "../src/lib/emailTemplates";
 import { validateNotifyDeliveryConfig } from "../api/notifyLogic";
 
 type AuditRow = {
@@ -9,16 +10,20 @@ type AuditRow = {
   action: string;
   from_status: string | null;
   to_status: string | null;
+  reason?: string | null;
   created_at: string;
   notified_at: string | null;
 };
 
 function makeFakeSupabase(opts: {
   requestId: string;
-  audit: AuditRow;
+  audit: AuditRow | AuditRow[];
   requestorId?: string;
+  requestExtras?: Record<string, string | null>;
 }) {
-  const audit = { ...opts.audit };
+  const audits = (Array.isArray(opts.audit) ? opts.audit : [opts.audit]).map((a) => ({
+    ...a,
+  }));
   const request = {
     id: opts.requestId,
     requestor_id: opts.requestorId ?? "req-1",
@@ -27,6 +32,10 @@ function makeFakeSupabase(opts: {
     payment_type: "expense",
     date_requested: "2026-12-13",
     description: "Test",
+    approver_1_decline_reason: null as string | null,
+    approver_2_decline_reason: null as string | null,
+    finance_decline_reason: null as string | null,
+    ...opts.requestExtras,
   };
 
   const profiles = [
@@ -105,22 +114,35 @@ function makeFakeSupabase(opts: {
     const execute = async () => {
       if (table === "audit_events") {
         if (state.updatePayload) {
-          const idMatch = state.filters.id === audit.id;
+          const target = audits.find((a) => a.id === state.filters.id);
+          if (!target) return { data: [], error: null };
           const nullOk =
-            !state.nullFilters.includes("notified_at") || audit.notified_at === null;
+            !state.nullFilters.includes("notified_at") || target.notified_at === null;
           const claimedMatch =
             state.filters.notified_at === undefined ||
-            state.filters.notified_at === audit.notified_at;
-          if (idMatch && nullOk && claimedMatch) {
+            state.filters.notified_at === target.notified_at;
+          if (nullOk && claimedMatch) {
             if ("notified_at" in state.updatePayload) {
-              audit.notified_at = state.updatePayload.notified_at as string | null;
+              target.notified_at = state.updatePayload.notified_at as string | null;
             }
-            return { data: [{ id: audit.id }], error: null };
+            return { data: [{ id: target.id }], error: null };
           }
           return { data: [], error: null };
         }
-        // select latest
-        return { data: [audit], error: null };
+        // select recent window (caller applies lifecycle pick)
+        let rows = [...audits];
+        if (state.filters.request_id) {
+          rows = rows.filter((a) => a.request_id === state.filters.request_id);
+        }
+        for (const ord of state.order) {
+          rows.sort((a, b) => {
+            const av = String((a as Record<string, unknown>)[ord.col] ?? "");
+            const bv = String((b as Record<string, unknown>)[ord.col] ?? "");
+            return ord.asc ? av.localeCompare(bv) : bv.localeCompare(av);
+          });
+        }
+        if (state.limitN != null) rows = rows.slice(0, state.limitN);
+        return { data: rows, error: null };
       }
       if (table === "profiles") {
         return { data: profiles.filter((p) => p.role !== "requestor"), error: null };
@@ -154,7 +176,8 @@ function makeFakeSupabase(opts: {
         }),
       },
     } as never,
-    getAudit: () => audit,
+    getAudit: () => audits[0]!,
+    getAudits: () => audits,
   };
 }
 
@@ -253,5 +276,174 @@ describe("runNotify notified_at claim / rollback (MUST-FIX)", () => {
     getAudit().notified_at = claimedAt;
     await releaseNotifyClaim(client, eventId, claimedAt);
     expect(getAudit().notified_at).toBeNull();
+  });
+});
+
+describe("runNotify declined email includes reason (CT-25)", () => {
+  const requestId = "22222222-2222-2222-2222-222222222222";
+  const actorId = "33333333-3333-3333-3333-333333333333";
+  const TS = "2026-12-13T15:00:00.000Z";
+
+  function declineAudit(
+    action: "approver_1_decline" | "approver_2_decline" | "finance_decline",
+    reason: string | null,
+    id = "11111111-1111-1111-1111-111111111111",
+  ): AuditRow {
+    return {
+      id,
+      request_id: requestId,
+      actor_id: actorId,
+      action,
+      from_status: action === "finance_decline" ? "fully_approved" : "submitted",
+      to_status: "drafted",
+      reason,
+      created_at: TS,
+      notified_at: null,
+    };
+  }
+
+  it.each([
+    "approver_1_decline",
+    "approver_2_decline",
+    "finance_decline",
+  ] as const)("renders plain + escaped HTML reason for %s", async (action) => {
+    const dangerous = `Missing <script>alert(1)</script> & "quote"`;
+    const { client } = makeFakeSupabase({
+      requestId,
+      audit: declineAudit(action, dangerous),
+    });
+    const sent: { text: string; html: string; to: string[] }[] = [];
+    const result = await runNotify({
+      supabase: client,
+      requestId,
+      auth: { mode: "secret" },
+      delivery: { from: "noreply@example.com", sendgridKey: "sg-key" },
+      sendMail: async (msg) => {
+        sent.push({ text: msg.text, html: msg.html, to: msg.to });
+      },
+    });
+    expect(result).toEqual({ ok: true, emailed: 1 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.to).toEqual(["requestor@example.com"]);
+    expect(sent[0]!.text).toContain(`Reason: ${dangerous}`);
+    expect(sent[0]!.html).toContain(`<strong>Reason:</strong> ${escapeHtml(dangerous)}`);
+    expect(sent[0]!.html).not.toContain("<script>");
+    expect(sent[0]!.html).toContain("&amp;");
+    expect(sent[0]!.html).toContain("&quot;");
+  });
+
+  it.each([
+    ["approver_1_decline", null],
+    ["approver_1_decline", ""],
+    ["approver_1_decline", "   "],
+    ["approver_2_decline", null],
+    ["approver_2_decline", ""],
+    ["finance_decline", "   "],
+  ] as const)("omits Reason label for %s with reason %j", async (action, reason) => {
+    const { client } = makeFakeSupabase({
+      requestId,
+      audit: declineAudit(action, reason),
+    });
+    const sent: { text: string; html: string }[] = [];
+    const result = await runNotify({
+      supabase: client,
+      requestId,
+      auth: { mode: "secret" },
+      delivery: { from: "noreply@example.com", sendgridKey: "sg-key" },
+      sendMail: async (msg) => {
+        sent.push({ text: msg.text, html: msg.html });
+      },
+    });
+    expect(result.ok).toBe(true);
+    expect(sent[0]!.text).not.toMatch(/\nReason:/);
+    expect(sent[0]!.html).not.toContain("<strong>Reason:</strong>");
+  });
+
+  it("falls back to payment_requests decline column when audit reason is empty", async () => {
+    const { client } = makeFakeSupabase({
+      requestId,
+      audit: declineAudit("approver_2_decline", "   "),
+      requestExtras: { approver_2_decline_reason: "Quote expired" },
+    });
+    const sent: { text: string; html: string }[] = [];
+    const result = await runNotify({
+      supabase: client,
+      requestId,
+      auth: { mode: "secret" },
+      delivery: { from: "noreply@example.com", sendgridKey: "sg-key" },
+      sendMail: async (msg) => {
+        sent.push({ text: msg.text, html: msg.html });
+      },
+    });
+    expect(result).toEqual({ ok: true, emailed: 1 });
+    expect(sent[0]!.text).toContain("Reason: Quote expired");
+    expect(sent[0]!.html).toContain("<strong>Reason:</strong> Quote expired");
+  });
+});
+
+describe("runNotify latest-event lifecycle tie-breaker (CT-25)", () => {
+  const requestId = "22222222-2222-2222-2222-222222222222";
+  const actorId = "33333333-3333-3333-3333-333333333333";
+  const TS = "2026-12-13T16:00:00.000Z";
+
+  async function runWithPair(payId: string, fileId: string) {
+    const { client, getAudits } = makeFakeSupabase({
+      requestId,
+      audit: [
+        {
+          id: payId,
+          request_id: requestId,
+          actor_id: actorId,
+          action: "finance_pay",
+          from_status: "fully_approved",
+          to_status: "paid",
+          reason: null,
+          created_at: TS,
+          notified_at: null,
+        },
+        {
+          id: fileId,
+          request_id: requestId,
+          actor_id: actorId,
+          action: "file_document",
+          from_status: "paid",
+          to_status: "filed",
+          reason: null,
+          created_at: TS,
+          notified_at: null,
+        },
+      ],
+    });
+    const sent: { subject: string }[] = [];
+    const result = await runNotify({
+      supabase: client,
+      requestId,
+      auth: { mode: "secret" },
+      delivery: { from: "noreply@example.com", sendgridKey: "sg-key" },
+      sendMail: async (msg) => {
+        sent.push({ subject: msg.subject });
+      },
+    });
+    return { result, sent, getAudits };
+  }
+
+  it("claims file_document (not finance_pay) when pay.id < file.id", async () => {
+    const payId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const fileId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    const { result, sent, getAudits } = await runWithPair(payId, fileId);
+    expect(result).toEqual({ ok: true, emailed: 2 });
+    expect(sent.some((m) => m.subject.includes("paid and filed"))).toBe(true);
+    expect(getAudits().find((a) => a.id === fileId)?.notified_at).not.toBeNull();
+    expect(getAudits().find((a) => a.id === payId)?.notified_at).toBeNull();
+  });
+
+  it("claims file_document (not finance_pay) when pay.id > file.id", async () => {
+    const payId = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+    const fileId = "00000000-0000-0000-0000-000000000000";
+    const { result, sent, getAudits } = await runWithPair(payId, fileId);
+    expect(result).toEqual({ ok: true, emailed: 2 });
+    expect(sent.some((m) => m.subject.includes("paid and filed"))).toBe(true);
+    expect(getAudits().find((a) => a.id === fileId)?.notified_at).not.toBeNull();
+    expect(getAudits().find((a) => a.id === payId)?.notified_at).toBeNull();
   });
 });

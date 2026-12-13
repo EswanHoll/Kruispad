@@ -39,6 +39,7 @@ const GRAPH_FILES = [
   "api/_env.ts",
   "api/_sendgrid.ts",
   "api/_supabaseAdmin.ts",
+  "src/lib/auditOrder.ts",
   "src/lib/emailActions.ts",
   "src/lib/emailTemplates.ts",
   "src/lib/types.ts",
