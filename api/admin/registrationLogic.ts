@@ -1,7 +1,9 @@
 import {
   APP_ROLES,
+  assertOnboardingMailReady,
   friendlyProvisionError,
   provisionInvitedAccount,
+  rollbackProvisionedAccount,
   type InviteRole,
 } from "./inviteLogic.js";
 import type { AdminClient } from "../_supabaseAdmin.js";
@@ -46,6 +48,8 @@ export type RegistrationDecisionDeps = {
   appBaseUrl: string;
   /** Record invite using caller JWT (admin_invite_user RPC). */
   recordInvite: (email: string, fullName: string, role: InviteRole) => Promise<void>;
+  /** Optional override for tests. */
+  sendMail?: typeof sendSimpleMail;
 };
 
 export type RegistrationDecisionResult =
@@ -126,8 +130,11 @@ export async function decideRegistrationRequest(
     throw new Error("not_pending");
   }
 
+  // Fail closed before any mutation — no silent emailSent:false / localhost.
+  assertOnboardingMailReady(deps.appBaseUrl);
+
   // Claim pending → approved before provisioning so concurrent Approves
-  // cannot double-send. Roll back to pending if provision fails.
+  // cannot double-send. Full rollback if provision / SendGrid fails.
   const reviewedAt = new Date().toISOString();
   const { data: claimed, error: claimError } = await deps.admin
     .from("registration_requests")
@@ -165,12 +172,21 @@ export async function decideRegistrationRequest(
     throw new Error("not_pending");
   }
 
+  const progress = {
+    userId: null as string | null,
+    createdAuthUser: false,
+    profileExisted: false,
+  };
+
   try {
     const provisioned = await provisionInvitedAccount(
       {
         admin: deps.admin,
         redirectTo: deps.redirectTo,
         recordInvite: deps.recordInvite,
+        sendMail: deps.sendMail,
+        skipMailReadyAssert: true,
+        progress,
       },
       {
         email: request.email,
@@ -188,20 +204,59 @@ export async function decideRegistrationRequest(
       emailSent: provisioned.emailSent,
     };
   } catch (err) {
-    await deps.admin
-      .from("registration_requests")
-      .update({
-        status: "pending",
-        assigned_role: null,
-        reviewed_by: null,
-        reviewed_at: null,
-      })
-      .eq("id", request.id)
-      .eq("status", "approved")
-      .eq("reviewed_at", reviewedAt);
+    await rollbackApproveClaim(deps.admin, {
+      requestId: request.id,
+      reviewedAt,
+      email: request.email,
+      userId: progress.userId,
+      createdAuthUser: progress.createdAuthUser,
+      profileExisted: progress.profileExisted,
+    });
 
     const message = err instanceof Error ? err.message : "decision_failed";
     throw new Error(friendlyProvisionError(message));
+  }
+}
+
+/**
+ * Revert registration claim and undo any Auth/profile/invite side-effects.
+ * Used when createUser / generateLink / SendGrid fails after claim.
+ */
+export async function rollbackApproveClaim(
+  admin: AdminClient,
+  opts: {
+    requestId: string;
+    reviewedAt: string;
+    email: string;
+    userId: string | null;
+    createdAuthUser: boolean;
+    profileExisted: boolean;
+  },
+): Promise<void> {
+  await admin
+    .from("registration_requests")
+    .update({
+      status: "pending",
+      assigned_role: null,
+      reviewed_by: null,
+      reviewed_at: null,
+    })
+    .eq("id", opts.requestId)
+    .eq("status", "approved")
+    .eq("reviewed_at", opts.reviewedAt);
+
+  // Prefer explicit provision metadata; if missing (failure mid-flight), still
+  // clean invites and any profile/Auth created for this email when userId known.
+  if (opts.userId) {
+    await rollbackProvisionedAccount(admin, {
+      email: opts.email,
+      userId: opts.userId,
+      createdAuthUser: opts.createdAuthUser,
+      profileExisted: opts.profileExisted,
+    });
+  } else {
+    // Best-effort invite cleanup when provision never returned an id.
+    await admin.from("invites").delete().eq("email", opts.email);
   }
 }
 

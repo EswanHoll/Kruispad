@@ -1,17 +1,19 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { assertAdminCaller, createUserScopedClient } from "../_adminAuth.js";
-import { appBaseUrl, createAdminClient } from "../_supabaseAdmin.js";
+import { createAdminClient } from "../_supabaseAdmin.js";
 import {
+  assertOnboardingMailReady,
   friendlyProvisionError,
   parseInviteBody,
   provisionInvitedAccount,
+  requireAppBaseUrl,
 } from "./inviteLogic.js";
 
 /**
  * POST /api/admin/invite
  * Body: { email, fullName?, role? }
- * Auth: Bearer JWT of an admin profile.
- * Upserts kruispad.invites, then invites (or recovers) the Auth user so they can set a password.
+ * Auth: Bearer JWT of an active admin profile.
+ * Upserts kruispad.invites, then provisions Auth + SendGrid set-password email.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") {
@@ -46,14 +48,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
+  let base: string;
+  try {
+    base = requireAppBaseUrl();
+    assertOnboardingMailReady(base);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "mail_not_configured";
+    res.status(503).json({ error: message });
+    return;
+  }
+
   const userClient = createUserScopedClient(caller.token);
-  const redirectTo = `${appBaseUrl().replace(/\/$/, "")}/set-password`;
+  const redirectTo = `${base}/set-password`;
 
   try {
     const result = await provisionInvitedAccount(
       {
         admin,
         redirectTo,
+        skipMailReadyAssert: true,
         recordInvite: async (email, fullName, role) => {
           const { error } = await userClient.rpc("admin_invite_user", {
             p_email: email,
@@ -69,7 +82,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (err) {
     const raw = err instanceof Error ? err.message : "invite_failed";
     const message = friendlyProvisionError(raw);
-    if (raw === "supabase_not_configured") {
+    if (
+      raw === "supabase_not_configured" ||
+      raw === "mail_not_configured" ||
+      raw === "app_base_url_missing"
+    ) {
       res.status(503).json({ error: raw });
       return;
     }

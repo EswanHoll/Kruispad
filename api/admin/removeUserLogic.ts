@@ -133,8 +133,13 @@ export async function removeOrDeactivateUser(
       .eq("id", userId);
     if (deactivateError) throw new Error(deactivateError.message);
 
-    // Ban Auth user so they cannot obtain a new session; ignore if Auth row gone.
-    await deps.admin.auth.admin.updateUserById(userId, { ban_duration: "876600h" });
+    // Ban Auth user so they cannot obtain a new session.
+    const { error: banError } = await deps.admin.auth.admin.updateUserById(userId, {
+      ban_duration: "876600h",
+    });
+    if (banError && !/not\s*found|user not found/i.test(banError.message)) {
+      throw new Error(banError.message);
+    }
 
     await recordAdminAction(deps.admin, {
       actorId: deps.actorId,

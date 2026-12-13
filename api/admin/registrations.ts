@@ -1,7 +1,11 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { assertAdminCaller, createUserScopedClient } from "../_adminAuth.js";
-import { appBaseUrl, createAdminClient } from "../_supabaseAdmin.js";
-import { friendlyProvisionError } from "./inviteLogic.js";
+import { createAdminClient } from "../_supabaseAdmin.js";
+import { appBaseUrlEnv } from "../_env.js";
+import {
+  assertOnboardingMailReady,
+  friendlyProvisionError,
+} from "./inviteLogic.js";
 import {
   decideRegistrationRequest,
   parseRegistrationDecisionBody,
@@ -10,7 +14,7 @@ import {
 /**
  * POST /api/admin/registrations
  * Body: { id, action: 'approve' | 'decline', role? }
- * Auth: Bearer JWT of an admin profile.
+ * Auth: Bearer JWT of an active admin profile.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") {
@@ -45,8 +49,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
+  const base = (appBaseUrlEnv() ?? "").trim().replace(/\/$/, "");
+
+  // Approve must have base URL + SendGrid before any mutation (no localhost fallback).
+  if (parsed.action === "approve") {
+    if (!base) {
+      res.status(503).json({ error: "app_base_url_missing" });
+      return;
+    }
+    try {
+      assertOnboardingMailReady(base);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "mail_not_configured";
+      res.status(503).json({ error: message });
+      return;
+    }
+  }
+
   const userClient = createUserScopedClient(caller.token);
-  const base = appBaseUrl().replace(/\/$/, "");
   const redirectTo = `${base}/set-password`;
 
   try {
@@ -71,7 +91,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (err) {
     const raw = err instanceof Error ? err.message : "decision_failed";
     const message = friendlyProvisionError(raw);
-    if (raw === "supabase_not_configured") {
+    if (
+      raw === "supabase_not_configured" ||
+      raw === "mail_not_configured" ||
+      raw === "app_base_url_missing"
+    ) {
       res.status(503).json({ error: raw });
       return;
     }

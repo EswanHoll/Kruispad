@@ -69,9 +69,11 @@ export function UsersPage() {
     try {
       const result = await inviteUser(email.trim(), fullName.trim(), role);
       toast.success(
-        result.mode === "recovery"
-          ? "Invite saved — existing account emailed a set-password link"
-          : "Invite sent — they got an email to set their password",
+        result.emailSent
+          ? result.mode === "recovery"
+            ? "Invite saved — existing account emailed a set-password link"
+            : "Invite sent — they got an email to set their password"
+          : "Invite saved (set-password email was not sent)",
       );
       setEmail("");
       setFullName("");
@@ -90,10 +92,11 @@ export function UsersPage() {
       const chosenRole = approveRoles[id] ?? "requestor";
       const result = await decideRegistration(id, action, chosenRole);
       if (result.action === "approve") {
+        const roleLabel = ROLE_LABELS[result.role];
         toast.success(
-          result.mode === "recovery"
-            ? `Approved ${result.email} — set-password link sent`
-            : `Approved ${result.email} as ${ROLE_LABELS[result.role]} — set-password email sent`,
+          result.emailSent
+            ? `Approved ${result.email} as ${roleLabel} — set-password email sent`
+            : `Approved ${result.email} as ${roleLabel}`,
         );
       } else {
         toast.success(`Declined ${result.email}`);

@@ -1,12 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AUTH_EMAIL_RATE_LIMIT_MESSAGE,
+  assertOnboardingMailReady,
   friendlyProvisionError,
   isAlreadyRegisteredError,
   isAuthEmailRateLimitError,
   normalizeInviteEmail,
   parseInviteBody,
   provisionInvitedAccount,
+  requireAppBaseUrl,
   type InviteDeps,
 } from "../api/admin/inviteLogic";
 import { MIN_PASSWORD_LENGTH, validatePassword } from "../src/lib/password";
@@ -47,10 +49,32 @@ describe("invite helpers", () => {
         "For security purposes, you can only request this after 59 seconds.",
       ),
     ).toBe(true);
-    expect(friendlyProvisionError("For security purposes, you can only request this after 59 seconds.")).toBe(
-      AUTH_EMAIL_RATE_LIMIT_MESSAGE,
-    );
+    expect(
+      friendlyProvisionError("For security purposes, you can only request this after 59 seconds."),
+    ).toBe(AUTH_EMAIL_RATE_LIMIT_MESSAGE);
     expect(friendlyProvisionError("smtp_not_configured")).toBe("smtp_not_configured");
+  });
+});
+
+describe("onboarding mail readiness", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("requires SendGrid key, from, and app base URL (no localhost invent)", () => {
+    vi.stubEnv("SENDGRID_API_KEY__GEKKOTECH", "");
+    vi.stubEnv("SENDGRID_FROM__KRUISPAD_NOREPLY", "");
+    vi.stubEnv("APP_BASE_URL__KRUISPAD", "");
+    expect(() => assertOnboardingMailReady()).toThrow("mail_not_configured");
+
+    vi.stubEnv("SENDGRID_API_KEY__GEKKOTECH", "sg");
+    vi.stubEnv("SENDGRID_FROM__KRUISPAD_NOREPLY", "from@example.com");
+    expect(() => assertOnboardingMailReady()).toThrow("app_base_url_missing");
+    expect(() => requireAppBaseUrl()).toThrow("app_base_url_missing");
+
+    vi.stubEnv("APP_BASE_URL__KRUISPAD", "https://app.kruispadhazeldean.co.za");
+    expect(() => assertOnboardingMailReady()).not.toThrow();
+    expect(requireAppBaseUrl()).toBe("https://app.kruispadhazeldean.co.za");
   });
 });
 
@@ -96,6 +120,9 @@ function mockAdminFrom(handlers: {
             is: vi.fn().mockResolvedValue({ error: null }),
           }),
         }),
+        delete: () => ({
+          eq: vi.fn().mockResolvedValue({ error: null }),
+        }),
       };
     }
     return {};
@@ -116,6 +143,7 @@ describe("provisionInvitedAccount", () => {
       },
       error: null,
     });
+    const updateUserById = vi.fn().mockResolvedValue({ data: {}, error: null });
     const inviteUserByEmail = vi.fn();
     const resetPasswordForEmail = vi.fn();
     const sendMail = vi.fn().mockResolvedValue(true);
@@ -124,9 +152,10 @@ describe("provisionInvitedAccount", () => {
       recordInvite,
       redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
       sendMail,
+      skipMailReadyAssert: true,
       admin: {
         auth: {
-          admin: { createUser, generateLink, inviteUserByEmail },
+          admin: { createUser, generateLink, inviteUserByEmail, updateUserById },
           resetPasswordForEmail,
         },
         from: mockAdminFrom({ profilesSelect: null }),
@@ -152,22 +181,26 @@ describe("provisionInvitedAccount", () => {
     });
     expect(inviteUserByEmail).not.toHaveBeenCalled();
     expect(resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(updateUserById).toHaveBeenCalledWith("u-new", { ban_duration: "none" });
     expect(sendMail).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "new@example.com",
         subject: expect.stringContaining("invited"),
       }),
     );
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: true,
       email: "new@example.com",
       role: "requestor",
       mode: "invite",
       emailSent: true,
+      userId: "u-new",
+      createdAuthUser: true,
+      profileExisted: false,
     });
   });
 
-  it("reuses existing Auth user, activates profile, SendGrid recovery (no resetPasswordForEmail)", async () => {
+  it("reuses existing Auth user, activates profile, lifts ban, SendGrid recovery", async () => {
     const recordInvite = vi.fn().mockResolvedValue(undefined);
     const createUser = vi
       .fn()
@@ -179,6 +212,7 @@ describe("provisionInvitedAccount", () => {
       },
       error: null,
     });
+    const updateUserById = vi.fn().mockResolvedValue({ data: {}, error: null });
     const inviteUserByEmail = vi.fn();
     const resetPasswordForEmail = vi.fn();
     const sendMail = vi.fn().mockResolvedValue(true);
@@ -214,9 +248,10 @@ describe("provisionInvitedAccount", () => {
       recordInvite,
       redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
       sendMail,
+      skipMailReadyAssert: true,
       admin: {
         auth: {
-          admin: { createUser, generateLink, inviteUserByEmail },
+          admin: { createUser, generateLink, inviteUserByEmail, updateUserById },
           resetPasswordForEmail,
         },
         from,
@@ -231,22 +266,58 @@ describe("provisionInvitedAccount", () => {
 
     expect(generateLink).toHaveBeenCalled();
     expect(updateEq).toHaveBeenCalledWith("id", "existing-user");
+    expect(updateUserById).toHaveBeenCalledWith("existing-user", { ban_duration: "none" });
     expect(inviteUserByEmail).not.toHaveBeenCalled();
     expect(resetPasswordForEmail).not.toHaveBeenCalled();
-    expect(sendMail).toHaveBeenCalledWith(
-      expect.objectContaining({
-        to: "old@example.com",
-        subject: expect.stringContaining("password"),
-      }),
-    );
     expect(result.mode).toBe("recovery");
     expect(result.emailSent).toBe(true);
+    expect(result.createdAuthUser).toBe(false);
+    expect(result.profileExisted).toBe(true);
+  });
+
+  it("fails when SendGrid returns false (does not silently succeed)", async () => {
+    const deps: InviteDeps = {
+      recordInvite: vi.fn().mockResolvedValue(undefined),
+      redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
+      sendMail: vi.fn().mockResolvedValue(false),
+      skipMailReadyAssert: true,
+      admin: {
+        auth: {
+          admin: {
+            createUser: vi.fn().mockResolvedValue({
+              data: { user: { id: "u1" } },
+              error: null,
+            }),
+            generateLink: vi.fn().mockResolvedValue({
+              data: {
+                user: { id: "u1" },
+                properties: { action_link: "https://example.com/x" },
+              },
+              error: null,
+            }),
+            updateUserById: vi.fn().mockResolvedValue({ data: {}, error: null }),
+            inviteUserByEmail: vi.fn(),
+          },
+          resetPasswordForEmail: vi.fn(),
+        },
+        from: mockAdminFrom({ profilesSelect: null }),
+      } as unknown as InviteDeps["admin"],
+    };
+
+    await expect(
+      provisionInvitedAccount(deps, {
+        email: "x@example.com",
+        fullName: "X",
+        role: "admin",
+      }),
+    ).rejects.toThrow("mail_send_failed");
   });
 
   it("surfaces non-duplicate createUser errors (friendly rate-limit mapping)", async () => {
     const deps: InviteDeps = {
       recordInvite: vi.fn().mockResolvedValue(undefined),
       redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
+      skipMailReadyAssert: true,
       admin: {
         auth: {
           admin: {

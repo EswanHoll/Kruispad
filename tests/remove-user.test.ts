@@ -265,6 +265,26 @@ describe("removeOrDeactivateUser", () => {
     const { deps } = buildRemoveDeps({ profile: null });
     await expect(removeOrDeactivateUser(deps, { userId: "missing" })).rejects.toThrow("not_found");
   });
+
+  it("surfaces Auth ban errors during deactivation", async () => {
+    const { deps, spies } = buildRemoveDeps({
+      profile: {
+        id: "u-hist",
+        email: "hist@example.com",
+        full_name: "Hist",
+        role: "requestor",
+        is_active: true,
+      },
+      historyCounts: { payment_requests: 1, request_attachments: 0, audit_events: 0 },
+    });
+    spies.updateUserById.mockResolvedValue({
+      data: null,
+      error: { message: "ban_failed_upstream" },
+    });
+    await expect(removeOrDeactivateUser(deps, { userId: "u-hist" })).rejects.toThrow(
+      "ban_failed_upstream",
+    );
+  });
 });
 
 /** Handler authz smoke — non-admin rejected at the HTTP boundary (covered by ESM smoke 401). */
