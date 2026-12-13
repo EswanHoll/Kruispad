@@ -7,6 +7,7 @@ import {
 } from "../src/lib/emailActions.js";
 import { pickLatestAuditEvent } from "../src/lib/auditOrder.js";
 import {
+  buildDeclineByHtml,
   buildDeclineReasonHtml,
   buildHtmlEmail,
   buildHtmlSummary,
@@ -17,9 +18,12 @@ import { filterActiveProfiles, profilesByActiveRole } from "../src/lib/notifyRec
 import { sendgridApiKeyEnv, sendgridFromEnv } from "./_env.js";
 import {
   assertJwtNotifyActor,
+  buildDeclinedByLine,
   claimSucceeded,
   declineReasonFallbackFromRequest,
+  declinerDisplayName,
   deriveNotifyDispatch,
+  resolveDeclineRoleLabel,
   trimDeclineReason,
   validateNotifyDeliveryConfig,
   type AuditEventForNotify,
@@ -306,17 +310,42 @@ export async function runNotify(opts: {
         ? [{ label: "Sign in", url: loginUrl }]
         : [{ label: "Open request", url: appLink }];
       const declineReason = plan.requestor.reason;
+
+      // CT-26: Declined by from audit actor → profiles (name, else email).
+      // In-app RPCs stamp auth.uid(); action links stamp token recipient_id —
+      // both write a real human actor_id (verified; no service-role fallback needed).
+      let declinedByPlain = "";
+      let declinedByHtml = "";
+      if (plan.kind === "declined" && latest.actor_id) {
+        const { data: actorProfile } = await supabase
+          .from("profiles")
+          .select("id,email,full_name,role")
+          .eq("id", latest.actor_id)
+          .maybeSingle();
+        const actor = actorProfile as ProfileRow | null;
+        const line = buildDeclinedByLine(latest.action, latest.actor_id, actor);
+        const roleLabel = resolveDeclineRoleLabel(latest.action, actor?.role);
+        const displayName = declinerDisplayName(actor);
+        if (line && roleLabel && displayName) {
+          declinedByPlain = `\n\n${line}`;
+          declinedByHtml = buildDeclineByHtml(roleLabel, displayName);
+        }
+      }
+
       const reasonPlain = declineReason ? `\n\nReason: ${declineReason}` : "";
+      const reasonHtml = declineReason ? buildDeclineReasonHtml(declineReason) : "";
+      // Order: Declined by, then Reason.
+      const afterIntroParts = [declinedByHtml, reasonHtml].filter((p) => p.length > 0);
       messages.push({
         to: [requestor.email],
         subject: `${subjectBase} ${plan.requestor.subjectSuffix}`,
-        text: `${plan.requestor.intro}${reasonPlain}\n\n${plainSummary}${
+        text: `${plan.requestor.intro}${declinedByPlain}${reasonPlain}\n\n${plainSummary}${
           plan.requestor.loginCta ? `\n\nSign in: ${loginUrl}` : ""
         }`,
         html: buildHtmlEmail({
           title: `${subjectBase} ${plan.requestor.subjectSuffix}`,
           intro: plan.requestor.intro,
-          afterIntroHtml: declineReason ? buildDeclineReasonHtml(declineReason) : undefined,
+          afterIntroHtml: afterIntroParts.length > 0 ? afterIntroParts.join("\n  ") : undefined,
           summaryHtml: htmlSummary,
           buttons,
         }),
