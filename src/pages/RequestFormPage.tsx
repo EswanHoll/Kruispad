@@ -178,6 +178,7 @@ export function RequestFormPage() {
           <label htmlFor="amount">Amount (ZAR)</label>
           <input
             id="amount"
+            className="tabular-num"
             type="number"
             min="0.01"
             step="0.01"

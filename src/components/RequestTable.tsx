@@ -30,7 +30,7 @@ export function RequestTable({ rows }: { rows: PaymentRequest[] }) {
                   <strong>{row.beneficiary_name || "—"}</strong>
                 </td>
                 <td>{PAYMENT_TYPE_LABELS[row.payment_type]}</td>
-                <td>{formatZar(Number(row.amount))}</td>
+                <td className="tabular-num">{formatZar(Number(row.amount))}</td>
                 <td>
                   <StatusBadge status={row.status} />
                 </td>
@@ -61,7 +61,7 @@ export function RequestTable({ rows }: { rows: PaymentRequest[] }) {
               </div>
               <div>
                 <dt>Amount</dt>
-                <dd>{formatZar(Number(row.amount))}</dd>
+                <dd className="tabular-num">{formatZar(Number(row.amount))}</dd>
               </div>
               <div>
                 <dt>Updated</dt>
