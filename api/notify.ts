@@ -198,7 +198,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       byRole("finance"),
       ["finance_pay", "finance_decline"],
       `${subjectBase} — fully approved, ready to pay`,
-      "Both approvers approved. Mark paid or decline with a reason (no login).",
+      "Both approvers approved. Open the Pay page, upload Proof of Payment, then mark paid — or decline with a reason (no login).",
     );
   } else if (action === "approver_1_approve" || action === "approver_2_approve") {
     if (requestor?.email) {

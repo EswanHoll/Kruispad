@@ -26,7 +26,10 @@ export interface TransitionInput {
   actorRole: AppRole;
   actorId: string;
   reason?: string;
+  /** Request (invoice) attachments — required ≥1 to submit. */
   attachmentCount?: number;
+  /** Proof of Payment attachments — required ≥1 to mark paid (CT-11 / ADR-0008). */
+  popCount?: number;
   now?: string;
 }
 
@@ -167,6 +170,7 @@ export function applyTransition(input: TransitionInput): TransitionResult {
       const next: PaymentRequest = {
         ...request,
         status: "submitted",
+        status_entered_at: now,
         ...resetLanes(request, now),
       };
       return {
@@ -189,12 +193,14 @@ export function applyTransition(input: TransitionInput): TransitionResult {
         throw new WorkflowError("Approver 1 has already acted on this request", "conflict");
       }
       const both = request.approver_2_status === "approved";
+      const nextStatus: RequestStatus = both ? "fully_approved" : "submitted";
       const next: PaymentRequest = {
         ...request,
         approver_1_status: "approved" satisfies LaneStatus,
         approver_1_action_at: now,
         approver_1_decline_reason: null,
-        status: both ? "fully_approved" : "submitted",
+        status: nextStatus,
+        status_entered_at: both ? now : request.status_entered_at,
         updated_at: now,
       };
       return {
@@ -216,6 +222,7 @@ export function applyTransition(input: TransitionInput): TransitionResult {
       const next: PaymentRequest = {
         ...request,
         status: "drafted",
+        status_entered_at: now,
         ...resetLanes(request, now),
       };
       return {
@@ -237,12 +244,14 @@ export function applyTransition(input: TransitionInput): TransitionResult {
         throw new WorkflowError("Approver 2 has already acted on this request", "conflict");
       }
       const both = request.approver_1_status === "approved";
+      const nextStatus: RequestStatus = both ? "fully_approved" : "submitted";
       const next: PaymentRequest = {
         ...request,
         approver_2_status: "approved",
         approver_2_action_at: now,
         approver_2_decline_reason: null,
-        status: both ? "fully_approved" : "submitted",
+        status: nextStatus,
+        status_entered_at: both ? now : request.status_entered_at,
         updated_at: now,
       };
       return {
@@ -264,6 +273,7 @@ export function applyTransition(input: TransitionInput): TransitionResult {
       const next: PaymentRequest = {
         ...request,
         status: "drafted",
+        status_entered_at: now,
         ...resetLanes(request, now),
       };
       return {
@@ -282,9 +292,17 @@ export function applyTransition(input: TransitionInput): TransitionResult {
         throw new WorkflowError("Only Finance may mark paid", "forbidden");
       }
       assertStatus(request, "fully_approved");
+      // CT-11 / ADR-0008: ≥1 Proof of Payment required before Paid.
+      if ((input.popCount ?? 0) < 1) {
+        throw new WorkflowError(
+          "At least one Proof of Payment is required before Paid",
+          "validation",
+        );
+      }
       const next: PaymentRequest = {
         ...request,
         status: "paid",
+        status_entered_at: now,
         finance_action_at: now,
         finance_decline_reason: null,
         updated_at: now,
@@ -308,6 +326,7 @@ export function applyTransition(input: TransitionInput): TransitionResult {
       const next: PaymentRequest = {
         ...request,
         status: "drafted",
+        status_entered_at: now,
         ...resetLanes(request, now),
       };
       return {
@@ -328,6 +347,7 @@ export function applyTransition(input: TransitionInput): TransitionResult {
       const next: PaymentRequest = {
         ...request,
         status: "filed",
+        status_entered_at: now,
         updated_at: now,
       };
       return {
@@ -364,6 +384,7 @@ export function applyTransition(input: TransitionInput): TransitionResult {
       const next: PaymentRequest = {
         ...request,
         status: "cancelled",
+        status_entered_at: now,
         updated_at: now,
       };
       return {

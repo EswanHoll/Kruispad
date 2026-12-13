@@ -43,8 +43,9 @@ Legacy shared-project names (`SUPABASE_*__SHARED`) remain valid only during cuto
 |---|---------------------|-------|--------------|-------|
 | 8 | `APP_BASE_URL__KRUISPAD` | KRUISPAD | Email + magic-link redirects | Production `https://app.kruispadhazeldean.co.za`. Dual-read: `APP_BASE_URL__PROJ_KRUISPAD`, `APP_BASE_URL`, `VITE_APP_BASE_URL`. |
 | 9 | `KRUISPAD_NOTIFY_SECRET__KRUISPAD` | KRUISPAD | POST `/api/notify` | Shared secret for server→notify; browser uses Bearer JWT. Dual-read: `KRUISPAD_NOTIFY_SECRET__PROJ_KRUISPAD`, `KRUISPAD_NOTIFY_SECRET`. |
-| 10 | `VITE_SUPABASE_URL` | host sync | Frontend build | Synced from `SUPABASE_URL__KRUISPAD` into the `kruispad` Vercel project |
-| 11 | `VITE_SUPABASE_ANON_KEY` | host sync | Frontend build | Synced from `SUPABASE_ANON_KEY__KRUISPAD` |
+| 10 | `CRON_SECRET` | host / Vercel | GET/POST `/api/cron/reminders` | Vercel Cron Bearer secret (Hobby daily). Dual-read: `CRON_SECRET__KRUISPAD`. **Owner step:** set in Vercel + Bitwarden. |
+| 11 | `VITE_SUPABASE_URL` | host sync | Frontend build | Synced from `SUPABASE_URL__KRUISPAD` into the `kruispad` Vercel project |
+| 12 | `VITE_SUPABASE_ANON_KEY` | host sync | Frontend build | Synced from `SUPABASE_ANON_KEY__KRUISPAD` |
 
 **Removed:** `VERCEL_PROJECT_ID__PROJ_KRUISPAD`, `RESEND_API_KEY__PROJ_KRUISPAD`, `RESEND_FROM__PROJ_KRUISPAD`.
 
@@ -67,6 +68,7 @@ Runtime resolvers (`api/_env.ts`, `api/_supabaseAdmin.ts`) try **canonical first
 | `SENDGRID_FROM__KRUISPAD` | |
 | `APP_BASE_URL__KRUISPAD` | |
 | `KRUISPAD_NOTIFY_SECRET__KRUISPAD` | |
+| `CRON_SECRET` | |
 
 ## Status log
 

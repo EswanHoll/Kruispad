@@ -15,6 +15,7 @@ export const API = {
   invite: "/api/admin/invite",
   register: "/api/register",
   registrations: "/api/admin/registrations",
+  cronReminders: "/api/cron/reminders",
 } as const;
 
 /** Resolve API origin from APP_BASE_URL. */

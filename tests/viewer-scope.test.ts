@@ -18,6 +18,7 @@ const sample: PaymentRequest = {
   description: "<p>Invoice secret</p>",
   amount: 990,
   status: "submitted",
+  status_entered_at: "2026-12-11T09:00:00.000Z",
   approver_1_status: "approved",
   approver_1_action_at: "2026-12-11T10:00:00.000Z",
   approver_1_decline_reason: null,

@@ -1,14 +1,22 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { actionButtonLabel, actionRequiresReason, isEmailAction } from "@/lib/emailActions";
 import { formatZar } from "@/lib/format";
 import { API } from "@/lib/paths";
+import {
+  MAX_POP_ATTACHMENTS,
+  MAX_UPLOAD_BYTES,
+  validateUploadFile,
+} from "@/lib/uploadLimits";
 import { PAYMENT_TYPE_LABELS, type PaymentType } from "@/lib/types";
 
 type Preview = {
   action: string;
   requiresReason: boolean;
+  requiresPop?: boolean;
+  popCount?: number;
+  maxPopAttachments?: number;
   expiresAt: string;
   usedAt: string | null;
   recipientName: string;
@@ -21,7 +29,12 @@ type Preview = {
     status: string;
     date_requested: string;
   };
-  attachments: { file_name: string; url: string | null; byte_size: number }[];
+  attachments: {
+    file_name: string;
+    url: string | null;
+    byte_size: number;
+    attachment_kind?: string;
+  }[];
 };
 
 export function ActionPage() {
@@ -31,17 +44,81 @@ export function ActionPage() {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [popFiles, setPopFiles] = useState<File[]>([]);
+  const [popUploaded, setPopUploaded] = useState(0);
+
+  const loadPreview = useCallback(async () => {
+    const res = await fetch(`${API.action}?token=${encodeURIComponent(token)}`);
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error ?? "Invalid link");
+    setPreview(body as Preview);
+    setPopUploaded(Number((body as Preview).popCount ?? 0));
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
-    void fetch(`${API.action}?token=${encodeURIComponent(token)}`)
-      .then(async (res) => {
-        const body = await res.json();
-        if (!res.ok) throw new Error(body.error ?? "Invalid link");
-        setPreview(body as Preview);
-      })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Failed to load"));
-  }, [token]);
+    void loadPreview().catch((e: unknown) =>
+      setError(e instanceof Error ? e.message : "Failed to load"),
+    );
+  }, [token, loadPreview]);
+
+  async function uploadPopFiles(files: File[]): Promise<number> {
+    let uploaded = popUploaded;
+    for (const file of files) {
+      const check = validateUploadFile({
+        contentType: file.type,
+        byteSize: file.size,
+        kind: "pop",
+        existingRequestCount: 0,
+        existingPopCount: uploaded,
+      });
+      if (!check.ok) throw new Error(check.error);
+
+      const prepareRes = await fetch(API.action, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          step: "prepare_pop",
+          fileName: file.name,
+          contentType: file.type,
+          byteSize: file.size,
+        }),
+      });
+      const prepareBody = await prepareRes.json();
+      if (!prepareRes.ok) throw new Error(prepareBody.error ?? "Could not prepare upload");
+
+      const putRes = await fetch(prepareBody.signedUrl as string, {
+        method: "PUT",
+        headers: {
+          "Content-Type": file.type,
+          "x-upsert": "false",
+        },
+        body: file,
+      });
+      if (!putRes.ok) {
+        throw new Error("Storage upload failed");
+      }
+
+      const confirmRes = await fetch(API.action, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          step: "confirm_pop",
+          storagePath: prepareBody.storagePath,
+          fileName: file.name,
+          contentType: file.type,
+          byteSize: file.size,
+        }),
+      });
+      const confirmBody = await confirmRes.json();
+      if (!confirmRes.ok) throw new Error(confirmBody.error ?? "Could not register POP");
+      uploaded += 1;
+    }
+    setPopUploaded(uploaded);
+    return uploaded;
+  }
 
   async function onConfirm(e?: FormEvent) {
     e?.preventDefault();
@@ -52,6 +129,15 @@ export function ActionPage() {
     }
     setBusy(true);
     try {
+      let pops = popUploaded;
+      if (preview.requiresPop && popFiles.length > 0) {
+        pops = await uploadPopFiles(popFiles);
+        setPopFiles([]);
+      }
+      if (preview.requiresPop && pops < 1) {
+        throw new Error("Upload at least one Proof of Payment (PDF, JPG, or PNG) before Mark Paid");
+      }
+
       const res = await fetch(API.action, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -63,6 +149,11 @@ export function ActionPage() {
       toast.success("Done");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Action failed");
+      try {
+        await loadPreview();
+      } catch {
+        /* ignore reload errors */
+      }
     } finally {
       setBusy(false);
     }
@@ -94,6 +185,9 @@ export function ActionPage() {
     ? actionButtonLabel(preview.action)
     : preview.action;
   const needsReason = isEmailAction(preview.action) && actionRequiresReason(preview.action);
+  const needsPop = Boolean(preview.requiresPop);
+  const requestAttachments = preview.attachments.filter((a) => a.attachment_kind !== "pop");
+  const popAttachments = preview.attachments.filter((a) => a.attachment_kind === "pop");
 
   return (
     <div className="login-hero">
@@ -120,9 +214,9 @@ export function ActionPage() {
                 {formatZar(Number(preview.request.amount))} · {preview.request.date_requested}
               </p>
               <div dangerouslySetInnerHTML={{ __html: preview.request.description }} />
-              <h3>Attachments</h3>
+              <h3>Request attachments</h3>
               <ul>
-                {preview.attachments.map((a) => (
+                {requestAttachments.map((a) => (
                   <li key={a.file_name}>
                     {a.url ? (
                       <a href={a.url} target="_blank" rel="noreferrer">
@@ -133,14 +227,60 @@ export function ActionPage() {
                     )}
                   </li>
                 ))}
-                {preview.attachments.length === 0 && <li>None</li>}
+                {requestAttachments.length === 0 && <li>None</li>}
               </ul>
+              {(needsPop || popAttachments.length > 0) && (
+                <>
+                  <h3>Proof of Payment</h3>
+                  <ul>
+                    {popAttachments.map((a) => (
+                      <li key={`pop-${a.file_name}`}>
+                        {a.url ? (
+                          <a href={a.url} target="_blank" rel="noreferrer">
+                            {a.file_name}
+                          </a>
+                        ) : (
+                          a.file_name
+                        )}
+                      </li>
+                    ))}
+                    {popAttachments.length === 0 && popUploaded === 0 && (
+                      <li>None yet — required before Mark Paid</li>
+                    )}
+                    {popUploaded > popAttachments.length && (
+                      <li>{popUploaded - popAttachments.length} newly uploaded this session</li>
+                    )}
+                  </ul>
+                </>
+              )}
               {unusable && (
                 <p style={{ color: "var(--kp-danger)", fontWeight: 700 }}>
                   {preview.usedAt ? "This link was already used." : "This link has expired."}
                 </p>
               )}
             </div>
+
+            {needsPop && !unusable && (
+              <div className="field">
+                <label htmlFor="pop">
+                  Proof of Payment (required) — PDF, JPG, PNG · max{" "}
+                  {MAX_UPLOAD_BYTES / (1024 * 1024)} MB · up to{" "}
+                  {preview.maxPopAttachments ?? MAX_POP_ATTACHMENTS} files
+                </label>
+                <input
+                  id="pop"
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                  multiple
+                  onChange={(e) => setPopFiles(Array.from(e.target.files ?? []))}
+                />
+                {popFiles.length > 0 && (
+                  <p style={{ fontSize: "0.9rem" }}>
+                    Selected: {popFiles.map((f) => f.name).join(", ")}
+                  </p>
+                )}
+              </div>
+            )}
 
             {needsReason && !unusable && (
               <div className="field">
@@ -154,7 +294,12 @@ export function ActionPage() {
               </div>
             )}
 
-            <button className="btn btn-primary" type="submit" disabled={busy || unusable} style={{ width: "100%" }}>
+            <button
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy || unusable}
+              style={{ width: "100%" }}
+            >
               {busy ? "Working…" : label}
             </button>
           </form>

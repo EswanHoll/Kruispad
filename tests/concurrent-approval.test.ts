@@ -16,6 +16,7 @@ const base: PaymentRequest = {
   description: "Fence repair",
   amount: 4800,
   status: "submitted",
+  status_entered_at: "2026-10-27T09:00:00.000Z",
   approver_1_status: "pending",
   approver_1_action_at: null,
   approver_1_decline_reason: null,
