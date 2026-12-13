@@ -41,7 +41,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       {
         admin,
         appBaseUrl: appBaseUrl(),
-        clientKey: `${ip}:${parsed.email}`,
+        clientIp: ip,
       },
       parsed,
     );

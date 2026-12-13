@@ -38,26 +38,24 @@ export function DashboardPage() {
         </div>
       </div>
       <div style={{ marginTop: "1.5rem", display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-        {(profile?.role === "initiator" || profile?.role === "admin") && (
+        {(profile?.role === "requestor" || profile?.role === "admin") && (
           <Link className="btn btn-primary" to="/requests/new">
             New request
           </Link>
         )}
-        {(profile?.role === "approver_fred" ||
-          profile?.role === "approver_anton" ||
-          profile?.role === "admin") && (
+        {(profile?.role === "approver_1" || profile?.role === "approver_2") && (
           <Link className="btn btn-secondary" to="/queues/approval">
             Approval queue
           </Link>
         )}
-        {(profile?.role === "finance" || profile?.role === "admin") && (
+        {profile?.role === "finance" && (
           <Link className="btn btn-secondary" to="/queues/payment">
             Payment queue
           </Link>
         )}
         {profile?.role === "admin" && (
-          <Link className="btn btn-secondary" to="/queues/print">
-            Print queue
+          <Link className="btn btn-secondary" to="/queues/filing">
+            Filing queue
           </Link>
         )}
         {(profile?.role === "viewer" || profile?.role === "admin") && (

@@ -5,11 +5,11 @@ import { ROLE_LABELS, type AppRole } from "@/lib/types";
 
 const NAV: { to: string; label: string; roles: AppRole[] | "all" }[] = [
   { to: "/", label: "Dashboard", roles: "all" },
-  { to: "/requests/new", label: "New Request", roles: ["initiator", "admin"] },
-  { to: "/my-requests", label: "My Requests", roles: ["initiator", "admin"] },
-  { to: "/queues/approval", label: "Approval Queue", roles: ["approver_fred", "approver_anton", "admin"] },
-  { to: "/queues/payment", label: "Payment Queue", roles: ["finance", "admin"] },
-  { to: "/queues/print", label: "Print Queue", roles: ["admin"] },
+  { to: "/requests/new", label: "New Request", roles: ["requestor", "admin"] },
+  { to: "/my-requests", label: "My Requests", roles: ["requestor", "admin"] },
+  { to: "/queues/approval", label: "Approval Queue", roles: ["approver_1", "approver_2"] },
+  { to: "/queues/payment", label: "Payment Queue", roles: ["finance"] },
+  { to: "/queues/filing", label: "Filing Queue", roles: ["admin"] },
   { to: "/all-requests", label: "All Requests", roles: ["admin", "viewer"] },
   { to: "/admin/users", label: "Users", roles: ["admin"] },
 ];

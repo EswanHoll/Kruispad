@@ -18,7 +18,7 @@ describe("invite helpers", () => {
     expect(parseInviteBody({ email: "person@example.com" })).toEqual({
       email: "person@example.com",
       fullName: "person",
-      role: "initiator",
+      role: "requestor",
     });
     expect(parseInviteBody({ email: "a@b.co", fullName: "Ann", role: "finance" })).toEqual({
       email: "a@b.co",
@@ -70,10 +70,10 @@ describe("provisionInvitedAccount", () => {
     const result = await provisionInvitedAccount(deps, {
       email: "new@example.com",
       fullName: "New User",
-      role: "initiator",
+      role: "requestor",
     });
 
-    expect(recordInvite).toHaveBeenCalledWith("new@example.com", "New User", "initiator");
+    expect(recordInvite).toHaveBeenCalledWith("new@example.com", "New User", "requestor");
     expect(inviteUserByEmail).toHaveBeenCalledWith("new@example.com", {
       redirectTo: "https://app.kruispadhazeldean.co.za/set-password",
       data: { full_name: "New User" },
@@ -81,7 +81,7 @@ describe("provisionInvitedAccount", () => {
     expect(result).toEqual({
       ok: true,
       email: "new@example.com",
-      role: "initiator",
+      role: "requestor",
       mode: "invite",
       emailSent: true,
     });
@@ -138,6 +138,7 @@ describe("provisionInvitedAccount", () => {
       email: "old@example.com",
       full_name: "Old User",
       role: "finance",
+      is_active: true,
     });
     expect(resetPasswordForEmail).toHaveBeenCalledWith("old@example.com", {
       redirectTo: "https://app.kruispadhazeldean.co.za/set-password",

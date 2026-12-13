@@ -12,7 +12,7 @@ export type RegisterResult =
   | { ok: true; status: "already_pending" | "already_active" };
 
 const RATE_WINDOW_MS = 60_000;
-const RATE_MAX = 5;
+const RATE_MAX_PER_KEY = 5;
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 export function normalizeRegisterEmail(email: string): string {
@@ -45,27 +45,40 @@ export function assertRegisterRateLimit(key: string): void {
     rateBuckets.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
     return;
   }
-  if (bucket.count >= RATE_MAX) {
+  if (bucket.count >= RATE_MAX_PER_KEY) {
     throw new Error("rate_limited");
   }
   bucket.count += 1;
 }
 
+/** CT-8: throttle by IP and by email independently. */
+export function assertRegisterThrottles(opts: { ip: string; email: string }): void {
+  assertRegisterRateLimit(`ip:${opts.ip || "unknown"}`);
+  assertRegisterRateLimit(`email:${normalizeRegisterEmail(opts.email)}`);
+}
+
+/** Test helper — clear in-memory buckets. */
+export function resetRegisterRateLimits(): void {
+  rateBuckets.clear();
+}
+
 export type RegisterDeps = {
   admin: AdminClient;
   appBaseUrl: string;
-  clientKey: string;
+  /** Client IP for per-IP throttle. */
+  clientIp: string;
 };
 
 /**
  * Insert pending registration. Friendly outcomes for duplicates / already-active
  * without leaking whether an email is registered.
+ * Unapproved registrations get zero app access (no profile until admin approves).
  */
 export async function submitRegistrationRequest(
   deps: RegisterDeps,
   input: { email: string; fullName: string; note: string },
 ): Promise<RegisterResult> {
-  assertRegisterRateLimit(deps.clientKey);
+  assertRegisterThrottles({ ip: deps.clientIp, email: input.email });
 
   const { data: existingProfile } = await deps.admin
     .from("profiles")

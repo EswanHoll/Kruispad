@@ -66,13 +66,14 @@ flowchart LR
 
 | Role | Capabilities |
 |------|----------------|
-| `initiator` | Create/edit drafts, submit, view own requests |
-| `approver_fred` | Approval queue — Fred approve/decline |
-| `approver_anton` | Approval queue — Anton approve/decline |
-| `finance` | Payment queue — pay / decline with reason |
-| `admin` | Print queue, all requests, manage profiles |
+| `requestor` | Create/edit own drafts, submit/resubmit, cancel while drafted/submitted, view own requests |
+| `approver_1` | Approval queue — Approver 1 approve/decline (one active holder) |
+| `approver_2` | Approval queue — Approver 2 approve/decline (one active holder) |
+| `finance` | Payment queue — pay / decline with reason (one active holder; cannot act as requestor) |
+| `viewer` | All-requests summary only (amounts & status); no attachments, signed URLs, or audit |
+| `admin` | Act as requestor on own drafts; filing queue; cancel pre-Paid; admin notes; users; view all. **Cannot** approve, decline, or pay |
 
-Macro statuses: `drafted` → `submitted` → `fully_approved` → `paid` → `document_printed`. Decline at any approval/payment stage resets to `drafted` and clears approver fields.
+Macro statuses: `drafted` → `submitted` → `fully_approved` → `paid` → `filed`. Final `cancelled` from drafted/submitted (requestor) or any pre-Paid (admin). Decline/resubmit resets both approval lanes. Paid is one-way (only → filed or admin note).
 
 ## Production URLs
 

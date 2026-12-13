@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   assertRegisterRateLimit,
+  assertRegisterThrottles,
   normalizeRegisterEmail,
   parseRegisterBody,
+  resetRegisterRateLimits,
   submitRegistrationRequest,
   type RegisterDeps,
 } from "../api/registerLogic";
@@ -43,6 +45,22 @@ describe("register helpers", () => {
     for (let i = 0; i < 5; i += 1) assertRegisterRateLimit(key);
     expect(() => assertRegisterRateLimit(key)).toThrow("rate_limited");
   });
+
+  it("throttles per-IP and per-email independently (CT-8)", () => {
+    resetRegisterRateLimits();
+    const ip = `ip-${Math.random()}`;
+    for (let i = 0; i < 5; i += 1) {
+      assertRegisterThrottles({ ip, email: `user${i}@example.com` });
+    }
+    expect(() => assertRegisterThrottles({ ip, email: "other@example.com" })).toThrow("rate_limited");
+
+    resetRegisterRateLimits();
+    const email = `shared-${Math.random()}@example.com`;
+    for (let i = 0; i < 5; i += 1) {
+      assertRegisterThrottles({ ip: `host-${i}`, email });
+    }
+    expect(() => assertRegisterThrottles({ ip: "fresh-host", email })).toThrow("rate_limited");
+  });
 });
 
 describe("API paths", () => {
@@ -51,8 +69,13 @@ describe("API paths", () => {
     expect(API.registrations).toBe("/api/admin/registrations");
   });
 
-  it("includes viewer in invite roles", () => {
+  it("includes viewer and renamed roles in invite roles", () => {
     expect(APP_ROLES).toContain("viewer");
+    expect(APP_ROLES).toContain("requestor");
+    expect(APP_ROLES).toContain("approver_1");
+    expect(APP_ROLES).toContain("approver_2");
+    expect(APP_ROLES).not.toContain("initiator");
+    expect(APP_ROLES).not.toContain("approver_fred");
   });
 });
 
@@ -60,7 +83,7 @@ describe("submitRegistrationRequest", () => {
   it("returns already_active when a profile exists", async () => {
     const deps: RegisterDeps = {
       appBaseUrl: "https://app.kruispadhazeldean.co.za",
-      clientKey: `unit-${Math.random()}`,
+      clientIp: `unit-${Math.random()}`,
       admin: {
         from: vi.fn((table: string) => {
           if (table === "profiles") {
@@ -83,12 +106,12 @@ describe("submitRegistrationRequest", () => {
     expect(result).toEqual({ ok: true, status: "already_active" });
   });
 
-  it("inserts a pending request when email is new", async () => {
+  it("inserts a pending request when email is new (zero access until admin approves)", async () => {
     const insert = vi.fn().mockResolvedValue({ error: null });
     const maybeSingleNull = vi.fn().mockResolvedValue({ data: null, error: null });
     const deps: RegisterDeps = {
       appBaseUrl: "https://app.kruispadhazeldean.co.za",
-      clientKey: `unit-${Math.random()}`,
+      clientIp: `unit-${Math.random()}`,
       admin: {
         from: vi.fn((table: string) => {
           if (table === "profiles" || table === "invites") {

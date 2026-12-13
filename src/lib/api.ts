@@ -5,12 +5,18 @@ import type {
   AuditEvent,
   PaymentRequest,
   PaymentRequestInput,
+  PaymentRequestSummary,
   PaymentType,
   Profile,
   RegistrationRequest,
   RequestAttachment,
   WorkflowAction,
 } from "./types";
+import {
+  redactRequestForRole,
+  viewerMaySeeAttachments,
+  viewerMaySeeAudit,
+} from "./viewerScope";
 
 export async function fetchProfile(userId: string): Promise<Profile | null> {
   const { data, error } = await supabase
@@ -198,7 +204,7 @@ export async function listMyRequests(userId: string): Promise<PaymentRequest[]> 
   const { data, error } = await supabase
     .from("payment_requests")
     .select("*")
-    .eq("initiator_id", userId)
+    .eq("requestor_id", userId)
     .order("updated_at", { ascending: false });
   if (error) throw error;
   return (data ?? []) as PaymentRequest[];
@@ -214,26 +220,47 @@ export async function listByStatus(status: PaymentRequest["status"]): Promise<Pa
   return (data ?? []) as PaymentRequest[];
 }
 
-export async function listAllRequests(): Promise<PaymentRequest[]> {
+export async function listAllRequests(
+  role?: AppRole,
+): Promise<PaymentRequest[] | PaymentRequestSummary[]> {
   const { data, error } = await supabase
     .from("payment_requests")
     .select("*")
     .order("updated_at", { ascending: false });
   if (error) throw error;
-  return (data ?? []) as PaymentRequest[];
+  const rows = (data ?? []) as PaymentRequest[];
+  if (role === "viewer") {
+    return rows.map((row) => redactRequestForRole(row, "viewer") as PaymentRequestSummary);
+  }
+  return rows;
 }
 
-export async function getRequest(id: string): Promise<PaymentRequest | null> {
+export async function getRequest(id: string): Promise<PaymentRequest | null>;
+export async function getRequest(
+  id: string,
+  role: AppRole,
+): Promise<PaymentRequest | PaymentRequestSummary | null>;
+export async function getRequest(
+  id: string,
+  role?: AppRole,
+): Promise<PaymentRequest | PaymentRequestSummary | null> {
   const { data, error } = await supabase
     .from("payment_requests")
     .select("*")
     .eq("id", id)
     .maybeSingle();
   if (error) throw error;
-  return data as PaymentRequest | null;
+  if (!data) return null;
+  const row = data as PaymentRequest;
+  if (role) return redactRequestForRole(row, role);
+  return row;
 }
 
-export async function listAttachments(requestId: string): Promise<RequestAttachment[]> {
+export async function listAttachments(
+  requestId: string,
+  role?: AppRole,
+): Promise<RequestAttachment[]> {
+  if (role && !viewerMaySeeAttachments(role)) return [];
   const { data, error } = await supabase
     .from("request_attachments")
     .select("*")
@@ -243,7 +270,8 @@ export async function listAttachments(requestId: string): Promise<RequestAttachm
   return (data ?? []) as RequestAttachment[];
 }
 
-export async function listAudit(requestId: string): Promise<AuditEvent[]> {
+export async function listAudit(requestId: string, role?: AppRole): Promise<AuditEvent[]> {
+  if (role && !viewerMaySeeAudit(role)) return [];
   const { data, error } = await supabase
     .from("audit_events")
     .select("*")
@@ -285,16 +313,17 @@ export async function transition(
   requestId: string,
   reason?: string,
 ): Promise<PaymentRequest> {
-  const map: Record<WorkflowAction, string> = {
-    save_draft: "save_payment_request",
+  const map: Partial<Record<WorkflowAction, string>> = {
     submit: "submit_payment_request",
-    fred_approve: "fred_approve",
-    fred_decline: "fred_decline",
-    anton_approve: "anton_approve",
-    anton_decline: "anton_decline",
+    approver_1_approve: "approver_1_approve",
+    approver_1_decline: "approver_1_decline",
+    approver_2_approve: "approver_2_approve",
+    approver_2_decline: "approver_2_decline",
     finance_pay: "finance_pay",
     finance_decline: "finance_decline",
-    print_document: "print_document",
+    file_document: "file_document",
+    cancel_request: "cancel_request",
+    admin_note: "admin_add_note",
   };
 
   if (action === "save_draft") {
@@ -302,10 +331,21 @@ export async function transition(
   }
 
   const fn = map[action];
+  if (!fn) throw new Error(`Unsupported action ${action}`);
+
+  const needsReason =
+    action === "approver_1_decline" ||
+    action === "approver_2_decline" ||
+    action === "finance_decline" ||
+    action === "cancel_request" ||
+    action === "admin_note";
+
   const args =
-    action === "fred_decline" || action === "anton_decline" || action === "finance_decline"
-      ? { p_id: requestId, p_reason: reason }
-      : { p_id: requestId };
+    action === "admin_note"
+      ? { p_id: requestId, p_note: reason }
+      : needsReason
+        ? { p_id: requestId, p_reason: reason }
+        : { p_id: requestId };
 
   const { data, error } = await supabase.rpc(fn, args);
   if (error) throw error;
@@ -342,12 +382,12 @@ export async function dashboardStats(
   if (role === "viewer") {
     // Viewers have no action queue — show open submitted volume as context only.
     pendingQuery = pendingQuery.eq("status", "submitted");
-  } else if (role === "initiator") {
-    pendingQuery = pendingQuery.eq("initiator_id", userId).in("status", ["drafted", "submitted"]);
-  } else if (role === "approver_fred") {
-    pendingQuery = pendingQuery.eq("status", "submitted").eq("fred_status", "pending");
-  } else if (role === "approver_anton") {
-    pendingQuery = pendingQuery.eq("status", "submitted").eq("anton_status", "pending");
+  } else if (role === "requestor") {
+    pendingQuery = pendingQuery.eq("requestor_id", userId).in("status", ["drafted", "submitted"]);
+  } else if (role === "approver_1") {
+    pendingQuery = pendingQuery.eq("status", "submitted").eq("approver_1_status", "pending");
+  } else if (role === "approver_2") {
+    pendingQuery = pendingQuery.eq("status", "submitted").eq("approver_2_status", "pending");
   } else if (role === "finance") {
     pendingQuery = pendingQuery.eq("status", "fully_approved");
   } else if (role === "admin") {
@@ -361,13 +401,13 @@ export async function dashboardStats(
   const approvedQuery = supabase
     .from("payment_requests")
     .select("id", { count: "exact", head: true })
-    .in("status", ["fully_approved", "paid", "document_printed"])
+    .in("status", ["fully_approved", "paid", "filed"])
     .gte("updated_at", start.toISOString());
 
   const spendQuery = supabase
     .from("payment_requests")
     .select("amount")
-    .in("status", ["paid", "document_printed"]);
+    .in("status", ["paid", "filed"]);
 
   const [pending, approved, spend] = await Promise.all([pendingQuery, approvedQuery, spendQuery]);
   if (pending.error) throw pending.error;
