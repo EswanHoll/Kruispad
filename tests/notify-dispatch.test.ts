@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   assertJwtNotifyActor,
   claimSucceeded,
+  declineReasonFallbackFromRequest,
   deriveNotifyDispatch,
   NOTIFY_ACTOR_WINDOW_MS,
+  trimDeclineReason,
   type AuditEventForNotify,
 } from "../api/notifyLogic";
 
@@ -14,6 +16,7 @@ const baseEvent = (over: Partial<AuditEventForNotify> = {}): AuditEventForNotify
   action: "submit",
   from_status: "drafted",
   to_status: "submitted",
+  reason: null,
   created_at: new Date().toISOString(),
   notified_at: null,
   ...over,
@@ -63,6 +66,64 @@ describe("deriveNotifyDispatch", () => {
     expect(plan.kind).toBe("declined");
     expect(plan.requestor?.loginCta).toBe(true);
     expect(plan.requestor?.intro).not.toMatch(/magic link/i);
+    expect(plan.requestor?.reason).toBeUndefined();
+  });
+
+  it.each([
+    "approver_1_decline",
+    "approver_2_decline",
+    "finance_decline",
+  ] as const)("includes trimmed decline reason for %s", (action) => {
+    const plan = deriveNotifyDispatch(
+      baseEvent({
+        action,
+        from_status: action === "finance_decline" ? "fully_approved" : "submitted",
+        to_status: "drafted",
+        reason: "  Missing quote  ",
+      }),
+    );
+    expect(plan.kind).toBe("declined");
+    expect(plan.requestor?.reason).toBe("Missing quote");
+  });
+
+  it.each([
+    "approver_1_decline",
+    "approver_2_decline",
+    "finance_decline",
+  ] as const)("omits blank/whitespace reason for %s", (action) => {
+    for (const reason of [null, "", "   ", "\n\t"] as const) {
+      const plan = deriveNotifyDispatch(
+        baseEvent({
+          action,
+          from_status: action === "finance_decline" ? "fully_approved" : "submitted",
+          to_status: "drafted",
+          reason,
+        }),
+      );
+      expect(plan.requestor?.reason).toBeUndefined();
+    }
+  });
+});
+
+describe("trimDeclineReason / declineReasonFallbackFromRequest", () => {
+  it("trims and rejects empty reasons", () => {
+    expect(trimDeclineReason("  ok  ")).toBe("ok");
+    expect(trimDeclineReason("")).toBeNull();
+    expect(trimDeclineReason("   ")).toBeNull();
+    expect(trimDeclineReason(null)).toBeNull();
+    expect(trimDeclineReason(undefined)).toBeNull();
+  });
+
+  it("reads the matching request decline column", () => {
+    const request = {
+      approver_1_decline_reason: " A1 ",
+      approver_2_decline_reason: " A2 ",
+      finance_decline_reason: " Fin ",
+    };
+    expect(declineReasonFallbackFromRequest("approver_1_decline", request)).toBe("A1");
+    expect(declineReasonFallbackFromRequest("approver_2_decline", request)).toBe("A2");
+    expect(declineReasonFallbackFromRequest("finance_decline", request)).toBe("Fin");
+    expect(declineReasonFallbackFromRequest("submit", request)).toBeNull();
   });
 });
 

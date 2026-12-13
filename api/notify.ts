@@ -5,7 +5,9 @@ import {
   buildActionUrl,
   type EmailAction,
 } from "../src/lib/emailActions.js";
+import { pickLatestAuditEvent } from "../src/lib/auditOrder.js";
 import {
+  buildDeclineReasonHtml,
   buildHtmlEmail,
   buildHtmlSummary,
   buildPlainSummary,
@@ -16,7 +18,9 @@ import { sendgridApiKeyEnv, sendgridFromEnv } from "./_env.js";
 import {
   assertJwtNotifyActor,
   claimSucceeded,
+  declineReasonFallbackFromRequest,
   deriveNotifyDispatch,
+  trimDeclineReason,
   validateNotifyDeliveryConfig,
   type AuditEventForNotify,
   type NotifyAuth,
@@ -141,19 +145,21 @@ export async function runNotify(opts: {
     return { ok: false, status: 404, error: "request_not_found" };
   }
 
+  // Fetch a small recent window so equal-timestamp ties (finance_pay + file_document)
+  // can be broken by lifecycle rank instead of random UUID order (CT-25).
   const { data: latestRows, error: auditError } = await supabase
     .from("audit_events")
-    .select("id,request_id,actor_id,action,from_status,to_status,created_at,notified_at")
+    .select("id,request_id,actor_id,action,from_status,to_status,reason,created_at,notified_at")
     .eq("request_id", requestId)
     .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(1);
+    .limit(10);
   if (auditError) {
     return { ok: false, status: 500, error: auditError.message };
   }
-  const latest = (Array.isArray(latestRows) ? latestRows[0] : latestRows) as
-    | AuditEventForNotify
-    | undefined;
+  const recent = (
+    Array.isArray(latestRows) ? latestRows : latestRows ? [latestRows] : []
+  ) as AuditEventForNotify[];
+  const latest = pickLatestAuditEvent(recent);
   if (!latest) {
     return { ok: false, status: 404, error: "audit_event_not_found" };
   }
@@ -199,7 +205,13 @@ export async function runNotify(opts: {
   claimedEventId = latest.id;
 
   try {
-    const plan = deriveNotifyDispatch(latest);
+    const auditReason = trimDeclineReason(latest.reason);
+    const fallbackReason = declineReasonFallbackFromRequest(latest.action, request);
+    const eventForDispatch: AuditEventForNotify = {
+      ...latest,
+      reason: auditReason ?? fallbackReason,
+    };
+    const plan = deriveNotifyDispatch(eventForDispatch);
     if (plan.kind === "noop") {
       // No emails to send — keep claim so we do not re-process noop forever.
       return { ok: true, emailed: 0, skipped: "noop_event" };
@@ -293,15 +305,18 @@ export async function runNotify(opts: {
       const buttons = plan.requestor.loginCta
         ? [{ label: "Sign in", url: loginUrl }]
         : [{ label: "Open request", url: appLink }];
+      const declineReason = plan.requestor.reason;
+      const reasonPlain = declineReason ? `\n\nReason: ${declineReason}` : "";
       messages.push({
         to: [requestor.email],
         subject: `${subjectBase} ${plan.requestor.subjectSuffix}`,
-        text: `${plan.requestor.intro}\n\n${plainSummary}${
+        text: `${plan.requestor.intro}${reasonPlain}\n\n${plainSummary}${
           plan.requestor.loginCta ? `\n\nSign in: ${loginUrl}` : ""
         }`,
         html: buildHtmlEmail({
           title: `${subjectBase} ${plan.requestor.subjectSuffix}`,
           intro: plan.requestor.intro,
+          afterIntroHtml: declineReason ? buildDeclineReasonHtml(declineReason) : undefined,
           summaryHtml: htmlSummary,
           buttons,
         }),

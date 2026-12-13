@@ -14,6 +14,7 @@ export type AuditEventForNotify = {
   action: string;
   from_status: string | null;
   to_status: string | null;
+  reason?: string | null;
   created_at: string;
   notified_at: string | null;
 };
@@ -45,6 +46,8 @@ export type OutboundMailPlan = {
     subjectSuffix: string;
     intro: string;
     loginCta?: boolean;
+    /** Trimmed non-empty decline reason for declined emails. */
+    reason?: string;
   };
   /** Plain notification to all admins (no Action Links). */
   admins?: {
@@ -52,6 +55,34 @@ export type OutboundMailPlan = {
     intro: string;
   };
 };
+
+/** Trim to a usable decline reason, or null when blank / missing. */
+export function trimDeclineReason(reason: string | null | undefined): string | null {
+  if (typeof reason !== "string") return null;
+  const trimmed = reason.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/** Fallback when `audit_events.reason` is empty but the request row still holds it. */
+export function declineReasonFallbackFromRequest(
+  action: string,
+  request: {
+    approver_1_decline_reason?: string | null;
+    approver_2_decline_reason?: string | null;
+    finance_decline_reason?: string | null;
+  },
+): string | null {
+  if (action === "approver_1_decline") {
+    return trimDeclineReason(request.approver_1_decline_reason);
+  }
+  if (action === "approver_2_decline") {
+    return trimDeclineReason(request.approver_2_decline_reason);
+  }
+  if (action === "finance_decline") {
+    return trimDeclineReason(request.finance_decline_reason);
+  }
+  return null;
+}
 
 /** Map latest audit event → which emails to send. */
 export function deriveNotifyDispatch(event: AuditEventForNotify): OutboundMailPlan {
@@ -118,6 +149,7 @@ export function deriveNotifyDispatch(event: AuditEventForNotify): OutboundMailPl
     action === "approver_2_decline" ||
     action === "finance_decline"
   ) {
+    const reason = trimDeclineReason(event.reason);
     return {
       kind: "declined",
       actionRecipients: [],
@@ -126,6 +158,7 @@ export function deriveNotifyDispatch(event: AuditEventForNotify): OutboundMailPl
         intro:
           "Your request was declined and returned to Drafted. Sign in with your password or Google to revise.",
         loginCta: true,
+        ...(reason ? { reason } : {}),
       },
     };
   }

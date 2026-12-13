@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   attachmentDisplayName,
+  buildDeclineReasonHtml,
   buildHtmlEmail,
   buildHtmlSummary,
   buildPlainSummary,
@@ -127,5 +128,22 @@ describe("buildPlainSummary / buildHtmlSummary", () => {
     expect(email).toContain('href="' + SIGNED_URL + '">inv&lt;1&gt;&amp;&quot;x&quot;.pdf</a>');
     expect(email).toContain(`<a href="${SIGNED_URL}">Attachment 2</a>`);
     expect(email).toContain("Approve");
+  });
+
+  it("escapes decline reason HTML and wires afterIntroHtml", () => {
+    const reason = `Bad <script>x</script> & "y"`;
+    const block = buildDeclineReasonHtml(reason);
+    expect(block).toBe(
+      `<p style="margin:0 0 12px;"><strong>Reason:</strong> ${escapeHtml(reason)}</p>`,
+    );
+    expect(block).not.toContain("<script>");
+    const email = buildHtmlEmail({
+      title: "Declined",
+      intro: "Your request was declined.",
+      afterIntroHtml: block,
+      summaryHtml: "<div>summary</div>",
+      buttons: [{ label: "Sign in", url: "https://example.com/login" }],
+    });
+    expect(email).toContain(block);
   });
 });

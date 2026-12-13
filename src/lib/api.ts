@@ -1,3 +1,4 @@
+import { sortAuditEventsAsc } from "./auditOrder";
 import { mapCreatePaymentRequestError } from "./createRequestGuard";
 import { buildNotifyInit, safeAwaitNotify } from "./notifyClient";
 import { API } from "./paths";
@@ -326,7 +327,8 @@ export async function listAudit(requestId: string): Promise<AuditEvent[]> {
     .eq("request_id", requestId)
     .order("created_at", { ascending: true });
   if (error) throw error;
-  return (data ?? []) as AuditEvent[];
+  // Deterministic equal-timestamp order (finance_pay before file_document).
+  return sortAuditEventsAsc((data ?? []) as AuditEvent[]);
 }
 
 export async function uploadAttachment(
