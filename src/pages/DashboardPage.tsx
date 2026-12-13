@@ -62,8 +62,8 @@ export function DashboardPage() {
         <section className="panel" style={{ marginTop: "1.5rem" }}>
           <h2 style={{ marginTop: 0 }}>Stuck list (≥7 days waiting)</h2>
           <p style={{ marginTop: 0 }}>
-            Open requests waiting on Approver, Finance, or filing. Reminder emails fire at 3 and 7
-            days (once per stage).
+            Open requests waiting on Approver or Finance. Reminder emails fire at 3 and 7 days
+            (once per stage).
           </p>
           {stuck.length === 0 ? (
             <p>No stuck requests.</p>
@@ -96,11 +96,6 @@ export function DashboardPage() {
         {profile?.role === "finance" && (
           <Link className="btn btn-secondary" to="/queues/payment">
             Payment queue
-          </Link>
-        )}
-        {profile?.role === "admin" && (
-          <Link className="btn btn-secondary" to="/queues/filing">
-            Filing queue
           </Link>
         )}
         {profile?.role === "admin" && (

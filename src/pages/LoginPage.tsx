@@ -69,6 +69,8 @@ export function LoginPage() {
         provider: "google",
         options: {
           redirectTo: `${window.location.origin}/auth/callback`,
+          // Domain gate is DB trigger + AuthCallbackPage — no single-domain hd hint
+          // (would steer @gekkotech.co.za users away).
         },
       });
       if (error) throw error;

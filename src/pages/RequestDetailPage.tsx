@@ -268,11 +268,6 @@ export function RequestDetailPage() {
               </button>
             </>
           )}
-          {profile.role === "admin" && request.status === "paid" && (
-            <button className="btn btn-primary" disabled={busy} onClick={() => void run("file_document")}>
-              Mark filed
-            </button>
-          )}
           {cancellable && (
             <button
               className="btn btn-danger"
@@ -300,6 +295,7 @@ export function RequestDetailPage() {
           {audit.map((event) => (
             <li key={event.id}>
               <strong>{event.action}</strong>
+              {event.payload?.channel === "auto" ? " (automatic)" : null}
               <div style={{ fontSize: "0.9rem" }}>
                 {event.from_status ?? "—"} → {event.to_status ?? "—"} · {formatSast(event.created_at)}
               </div>

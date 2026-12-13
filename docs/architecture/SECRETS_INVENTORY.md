@@ -35,7 +35,7 @@ Legacy shared-project names (`SUPABASE_*__SHARED`) remain valid only during cuto
 | # | Secret name (exact) | Scope | Required for | Notes |
 |---|---------------------|-------|--------------|-------|
 | 6 | `SENDGRID_API_KEY__GEKKOTECH` | GEKKOTECH | Email notify | ADR-0006 v2. Dual-read also accepts `SENDGRID_API_KEY__ORG_GEKKOTECH`, `SENDGRID_API_KEY__ORG`, unsuffixed `SENDGRID_API_KEY`. |
-| 7 | `SENDGRID_FROM__KRUISPAD_NOREPLY` | KRUISPAD | Email notify | ADR-0006 v2 noreply name (Shield Bot rename target). Dual-read also accepts `SENDGRID_FROM__KRUISPAD`, `SENDGRID_FROM__PROJ_KRUISPAD`, host `SENDGRID_FROM_EMAIL` / `SENDGRID_FROM`. Prefer a verified sender on `kruispadhazeldean.co.za` when available; otherwise verified `noreply@gekkoflow.com`. |
+| 7 | `SENDGRID_FROM__KRUISPAD_NOREPLY` | KRUISPAD | Email notify | ADR-0006 v2 noreply name. Dual-read also accepts `SENDGRID_FROM__KRUISPAD`, `SENDGRID_FROM__PROJ_KRUISPAD`, host `SENDGRID_FROM_EMAIL` / `SENDGRID_FROM`. Verified sender: `noreply@kruispadhazeldean.co.za`. Missing sender → API 503 `sender_not_configured` (CT-19). |
 
 ## Kruispad app (`__KRUISPAD`; legacy `__PROJ_KRUISPAD`)
 

@@ -225,9 +225,11 @@ describe("E2E workflow suite (CT-14)", () => {
     });
     req = paid.request;
     pushAudit(audit, "finance_pay", "fully_approved", "paid");
-    expect(req.status).toBe("paid");
+    pushAudit(audit, "file_document", "paid", "filed");
+    expect(req.status).toBe("filed");
+    expect(paid.notify).toBe("paid_and_filed");
 
-    // Paid is one-way
+    // Filed/Paid is one-way
     expect(() =>
       applyTransition({
         request: req,
@@ -235,18 +237,10 @@ describe("E2E workflow suite (CT-14)", () => {
         actorRole: "admin",
         actorId: ADMIN,
       }),
-    ).toThrow(/one-way/);
+    ).toThrow(/final|one-way|automatic/i);
 
-    const filed = applyTransition({
-      request: req,
-      action: "file_document",
-      actorRole: "admin",
-      actorId: ADMIN,
-      now: "2026-12-02T12:00:00.000Z",
-    });
-    pushAudit(audit, "file_document", "paid", "filed");
-    expect(filed.toStatus).toBe("filed");
     expect(audit.map((e) => e.action)).toContain("approver_1_approve");
+    expect(audit.map((e) => e.action)).toContain("file_document");
   });
 
   it("decline + resubmit resets both lanes; prior approvals stay in audit", () => {

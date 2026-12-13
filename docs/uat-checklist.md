@@ -28,9 +28,9 @@ Do **not** use a Viewer test account — that role is retired.
 3. Submit → status `submitted`. Approver 1 and 2 receive Action Link emails.
 4. Approver 1 Action Link → Approve (no login). Approver 2 → Approve → `fully_approved`.
 5. Finance Action Link opens Pay page with request details + attachments.
-6. Confirm Mark Paid is blocked without POP. Upload 1–3 POP files (10 MB / type limits). Mark Paid → `paid` (one-way).
-7. Admin Action Link or app → Mark Filed → `filed`.
-8. Dashboard Paid total shows label **recorded, not reconciled**.
+6. Confirm Mark Paid is blocked without POP. Upload 1–3 POP files (10 MB / type limits). Mark Paid → status ends `filed` (Paid is transient; audit shows `finance_pay` then `file_document` channel `auto`).
+7. Confirm there is no Admin filing queue / Mark filed button; Admin still manages users and can cancel pre-Paid.
+8. Dashboard Paid/Filed total shows label **recorded, not reconciled**.
 
 ## Decline + resubmit
 
@@ -54,8 +54,8 @@ Do **not** use a Viewer test account — that role is retired.
 
 ## Reminders + stuck list (CT-12)
 
-1. With a request waiting ≥3 days in `submitted` / `fully_approved` / `paid`, run cron (`Authorization: Bearer <CRON_SECRET>` against `/api/cron/reminders`) or wait for daily schedule (`0 6 * * *` UTC).
-2. Confirm 3-day reminder email with a **fresh** Action Link; second cron run does not resend the same threshold.
+1. With a request waiting ≥3 days in `submitted` / `fully_approved` (not `paid` — auto-filed), run cron (`Authorization: Bearer <CRON_SECRET>` against `/api/cron/reminders`) or wait for daily schedule (`0 6 * * *` UTC).
+2. Confirm 3-day reminder email with a **fresh** Action Link (older unused tokens for that recipient/action voided); second cron run does not resend the same threshold.
 3. After ≥7 days: 7-day reminder once per stage; Admin Dashboard **Stuck list** shows the request.
 4. Owner step: set `CRON_SECRET` (and optional `CRON_SECRET__KRUISPAD`) in Vercel / Bitwarden — never GitHub secrets.
 

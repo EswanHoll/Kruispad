@@ -82,7 +82,7 @@ describe("buildPlainSummary / buildHtmlSummary", () => {
     paymentType: "expense",
     dateRequested: "2026-10-27",
     description: "Office supplies",
-    link: "https://gekkoflow.com/kruispad/requests/11111111-1111-1111-1111-111111111111",
+    link: "https://app.kruispadhazeldean.co.za/requests/11111111-1111-1111-1111-111111111111",
   };
 
   it("builds plain summary with name: url attachment lines", () => {
@@ -119,7 +119,7 @@ describe("buildPlainSummary / buildHtmlSummary", () => {
       buttons: [
         {
           label: "Approve",
-          url: "https://gekkoflow.com/kruispad/action/synthetic-token",
+          url: "https://app.kruispadhazeldean.co.za/action/synthetic-token",
           primary: true,
         },
       ],

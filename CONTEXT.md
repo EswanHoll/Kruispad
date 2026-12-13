@@ -1,6 +1,6 @@
 # Kruispad Payment Workflow
 
-Kruispad Hazeldean (a church and NPO) records each payment it makes as a Payment Request that two people approve, Finance marks paid, and Admin files. The workflow records the steps. It does not move money.
+Kruispad Hazeldean (a church and NPO) records each payment it makes as a Payment Request that two people approve and Finance marks paid (auto-filed). The workflow records the steps. It does not move money.
 
 ## Language
 
@@ -29,7 +29,7 @@ The Role that records on the workflow that a Fully Approved request has been pai
 _Avoid_: Frikkie, Payer, Treasurer
 
 **Admin**:
-The Role that files Paid requests, manages users and sees all requests. It may also act as Requestor: create, amend, submit and resubmit a request. It has no approval or Finance powers.
+The Role that manages users, cancels pre-Paid requests, and sees all requests. Filing is automatic when Finance marks Paid. Admin may also act as Requestor: create, amend, submit and resubmit a request. It has no approval or Finance powers.
 _Avoid_: Elsje, Superuser
 
 **Action Link**:
@@ -61,8 +61,8 @@ _Avoid_: Log, history
 **Drafted**: Editable by the Requestor, not yet submitted. A decline by any Approver or Finance returns the request here.
 **Submitted**: Awaiting both Approval Lanes.
 **Fully Approved**: Both Approval Lanes Approved. Awaiting Finance.
-**Paid**: Finance has recorded payment and attached POP.
-**Filed**: Admin has printed or filed the document. Final.
+**Paid**: Transient — Finance has recorded payment and attached POP; the same step auto-files.
+**Filed**: Automatic on Paid (audit action `file_document`, channel `auto`). Final.
 **Cancelled**: Withdrawn and will not be paid. Final, attachments kept.
 _Avoid_: Document Printed
 
@@ -70,15 +70,15 @@ _Avoid_: Document Printed
 
 - Any decline, or any resubmit after a decline, resets both Approval Lanes. Earlier approvals stay in the Audit Trail.
 - Both Approvers are always required. There is no delegate, override or skip.
-- Admin never approves, declines or pays.
+- Admin never approves, declines, pays, or files.
 - Each Role has exactly one holder, except Requestor (many) and Admin. Active roles are Requestor, Approver 1, Approver 2, Finance and Admin only — Viewer is retired.
 - Reassigning Approver 1, Approver 2 or Finance demotes the previous holder to Requestor.
-- A person who holds Approver 1, Approver 2 or Finance cannot also be Requestor. Only Admin may combine Requestor and filing.
+- A person who holds Approver 1, Approver 2 or Finance cannot also be Requestor. Only Admin may combine Requestor with user management.
 - Self-registration stays; unapproved accounts have zero data access (pending-onboarding landing only).
-- Proof of Payment is required before a request can be marked Paid, and Paid is one-way.
+- Proof of Payment is required before a request can be marked Paid; Paid is one-way and auto-files to Filed in the same transaction.
 - Finance acts through an Action Link that opens a page with a file upload for POP. Other roles act through Action Links without login.
 - Cancelled is a final state: a Requestor may cancel while Drafted or Submitted, and Admin before Paid.
-- A request waiting on a Role holder gets reminders after 3 and 7 days. After 7 days Admin sees it as stuck.
+- A request waiting on Approvers or Finance gets reminders after 3 and 7 days. After 7 days Admin sees it as stuck. There is no Paid reminder stage.
 
 ## Archive
 

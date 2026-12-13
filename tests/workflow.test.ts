@@ -232,7 +232,7 @@ describe("workflow transitions (CT-9 / CT-10)", () => {
     ).toThrow(/Only Finance/);
   });
 
-  it("finance pay then file completes the path (Filed)", () => {
+  it("finance pay auto-files in the same step (CT-19)", () => {
     const paid = applyTransition({
       request: baseRequest({
         status: "fully_approved",
@@ -245,18 +245,19 @@ describe("workflow transitions (CT-9 / CT-10)", () => {
       popCount: 1,
       now: NOW,
     });
-    expect(paid.toStatus).toBe("paid");
-    expect(paid.notify).toBe("paid");
+    expect(paid.toStatus).toBe("filed");
+    expect(paid.notify).toBe("paid_and_filed");
+    expect(paid.request.status).toBe("filed");
 
-    const filed = applyTransition({
-      request: paid.request,
-      action: "file_document",
-      actorRole: "admin",
-      actorId: "admin",
-      now: NOW,
-    });
-    expect(filed.toStatus).toBe("filed");
-    expect(filed.notify).toBe("filed");
+    expect(() =>
+      applyTransition({
+        request: paid.request,
+        action: "file_document",
+        actorRole: "admin",
+        actorId: "admin",
+        now: NOW,
+      }),
+    ).toThrow(/final \(filed\)|automatic/i);
   });
 
   it("rejects finance pay without Proof of Payment (CT-11)", () => {
@@ -376,7 +377,7 @@ describe("workflow transitions (CT-9 / CT-10)", () => {
     expect(queueFilter("submitted", "approver_1", "approved", "pending")).toBe(false);
     expect(queueFilter("submitted", "approver_2", "approved", "pending")).toBe(true);
     expect(queueFilter("fully_approved", "finance")).toBe(true);
-    expect(queueFilter("paid", "admin")).toBe(true);
+    expect(queueFilter("paid", "admin")).toBe(false);
   });
 
   it("canEditRequest / canCancelRequest helpers", () => {

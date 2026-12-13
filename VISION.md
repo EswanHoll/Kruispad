@@ -8,15 +8,15 @@ A small, purpose-built Payment Request Approval Workflow:
 
 1. An initiator submits a payment request, with its attachments.
 2. Two approvers, Fred Louw and Anton Prinsloo, approve in parallel.
-3. Finance executes the payment.
-4. Admin prints or files the document.
+3. Finance records payment (with Proof of Payment); the request is **auto-filed** in the same step.
+4. Admin manages users and cancels pre-Paid requests — Admin does not file.
 
-Approvers, Finance and Admin act through **email action links** (signed, single-use tokens) with no login required for those actions. Staff sign in with **email + password**, **magic link**, or **Google sign-in** (domain-restricted); `/forgot-password` recovers access. Admins invite users (auto-provision + set-password email) or approve **self-registration** requests (default role `requestor`; pending sign-in shows onboarding landing only). Every step is written to an **audit trail**.
+Approvers and Finance act through **email action links** (signed, single-use tokens) with no login required for those actions. Staff sign in with **email + password**, **magic link**, or **Google sign-in** (domain-restricted); `/forgot-password` recovers access. Admins invite users (auto-provision + set-password email) or approve **self-registration** requests (default role `requestor`; pending sign-in shows onboarding landing only). Every step is written to an **audit trail**.
 
 ## Principles
 - **Minimal cost.** An NPO should not pay per-seat workflow fees. The app runs on a dedicated Vercel project (`kruispad`) and dedicated Supabase Micro (`Kruispad-DB`, schema `kruispad`), and sends email through the existing SendGrid account. No new Bitwarden project ([ADR-0005](docs/architecture/adr/0005-dedicated-projects.md)).
 - **Simple for four people.** The workflow has four users today: Fred, Anton, Frikkie and Elsje, plus an admin. Clarity beats configurability.
-- **Audit first.** Who requested, who approved, who paid and who filed it, with timestamps, is always recoverable.
+- **Audit first.** Who requested, who approved, who paid (and the automatic file), with timestamps, is always recoverable.
 - **Least privilege.** Privileged database functions are service-role only. Self-registration creates a pending request only; until admin approval assigns an active role (default `requestor`), the user has zero payment data access. No secrets or real users in git; secrets live in Bitwarden Secrets Manager (GekkoStack).
 - **Standalone host.** Production at `https://app.kruispadhazeldean.co.za`. GekkoFlow hub link deferred.
 

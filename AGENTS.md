@@ -37,7 +37,7 @@ The operator assigns each job. Agents do not talk to each other. Handoffs go **t
 | Actor | Does | Does not |
 |---|---|---|
 | **Cursor / Claude / Grok** | The job the operator names in this repo | Sandbox-as-product; inventing a crew |
-| **Linear** | Tracks the work (GekkoTech / GST) | Does not replace the file write |
+| **Linear** | Tracks the work (GekkoTech / CT) | Does not replace the file write |
 | **Operator** | Approves gates, pastes handoff prompts, returns reports | — |
 
 ### Handoff (only when this session cannot finish)
@@ -46,11 +46,11 @@ Put one ready-to-copy prompt in a fenced `text` block. Do not message the other 
 
 ## Task tracking (mandatory)
 
-**Linear (workspace [GekkoTech](https://linear.app/gekkotech)) is the only task board for Cursor agents.** Team: **GST**. Use Linear MCP to create/update issues. Link PRs on the issue. Do **not** use GekkoDB `pf.tasks` unless the operator explicitly requests a legacy bridge.
+**Linear (workspace [GekkoTech](https://linear.app/gekkotech)) is the only task board for Cursor agents.** Team: **CT** (Customer). Use Linear MCP to create/update issues. Link PRs on the issue. Do **not** use GekkoDB `pf.tasks` unless the operator explicitly requests a legacy bridge.
 
 Policy: GekkoStack [LINEAR_TASK_BOARD.md](https://github.com/EswanHoll/GekkoStack/blob/main/docs/portfolio-architecture/LINEAR_TASK_BOARD.md) ([ADR-0012](https://github.com/EswanHoll/GekkoStack/blob/main/docs/portfolio-architecture/decisions/ADR-0012-linear-task-board-for-all-cursor-agents.md)).
 
-Tracking issues: [CT-1](https://linear.app/gekkotech/issue/CT-1/kruispad-decouple-to-dedicated-supabase-vercel-projects) (standalone cutover), [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1) (v1 product).
+Tracking issues: [CT-1](https://linear.app/gekkotech/issue/CT-1/kruispad-decouple-to-dedicated-supabase-vercel-projects) (standalone cutover), [GT-279](https://linear.app/gekkotech/issue/GT-279) (v1 product), [CT-19](https://linear.app/gekkotech/issue/CT-19/kruispad-security-hardening-auto-filing-on-paid-and-repo-cleanup) (security / auto-filing).
 
 ## Product
 

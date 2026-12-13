@@ -1,11 +1,11 @@
 # Kruispad — Payment Request Approval Workflow
 
-Digitises expense submission, **parallel dual approval** (Fred Louw + Anton Prinsloo), Finance payment, and Admin print/file for Kruispad.
+Digitises expense submission, **parallel dual approval** (Fred Louw + Anton Prinsloo), Finance payment with **auto-filing**, and Admin user management for Kruispad.
 
 | | |
 |--|--|
 | **Repo** | https://github.com/EswanHoll/Kruispad |
-| **Linear** | [CT-1](https://linear.app/gekkotech/issue/CT-1/kruispad-decouple-to-dedicated-supabase-vercel-projects) · [GST-459](https://linear.app/gekkotech/issue/GST-459/kruispad-payment-request-workflow-app-v1) |
+| **Linear** | [CT-1](https://linear.app/gekkotech/issue/CT-1/kruispad-decouple-to-dedicated-supabase-vercel-projects) · [GT-279](https://linear.app/gekkotech/issue/GT-279) · [CT-19](https://linear.app/gekkotech/issue/CT-19/kruispad-security-hardening-auto-filing-on-paid-and-repo-cleanup) |
 | **Production** | https://app.kruispadhazeldean.co.za |
 | **Spec** | [WorkflowApp/…Spec.md](WorkflowApp/Payment_Request_Approval_Workflow_Spec.md) v1.3 |
 | **Architecture** | [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) |
@@ -39,10 +39,9 @@ pnpm build
 |--------|---------|
 | `pnpm dev` | Vite dev server (base `/`) |
 | `pnpm build` | Production client build → `dist` (Vercel) |
-| `pnpm prepare:gekkoflow-mount` | **Deprecated** — historical GekkoFlow mount kit |
 | `pnpm lint` | ESLint |
 | `pnpm typecheck` | `tsc --noEmit` |
-| `pnpm test` | Vitest (state machine + concurrent dual approval) |
+| `pnpm test` | Vitest + API ESM smoke + authenticated-functions ACL check |
 | `pnpm db:push` | `supabase db push` (needs `Kruispad-DB`) |
 
 ## Secrets
@@ -51,7 +50,7 @@ Names only: [docs/architecture/SECRETS_INVENTORY.md](docs/architecture/SECRETS_I
 
 ## Hosting
 
-Standalone Vercel project + domain: [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md). Historical mount notes: [GEKKOFLOW_HOSTING.md](docs/architecture/GEKKOFLOW_HOSTING.md) (superseded by ADR-0005).
+Standalone Vercel project + domain: [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md). Historical mount notes archived: [docs/archive/GEKKOFLOW_HOSTING.md](docs/archive/GEKKOFLOW_HOSTING.md) (superseded by ADR-0005).
 
 ## Owner steps (not done by agents)
 

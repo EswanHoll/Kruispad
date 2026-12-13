@@ -13,7 +13,6 @@ import { MyRequestsPage } from "@/pages/MyRequestsPage";
 import {
   AllRequestsPage,
   ApprovalQueuePage,
-  FilingQueuePage,
   PaymentQueuePage,
 } from "@/pages/QueuePages";
 import { RegisterPage } from "@/pages/RegisterPage";
@@ -83,15 +82,8 @@ export default function App() {
                 </RequireAuth>
               }
             />
-            <Route
-              path="/queues/filing"
-              element={
-                <RequireAuth roles={["admin"]}>
-                  <FilingQueuePage />
-                </RequireAuth>
-              }
-            />
-            <Route path="/queues/print" element={<Navigate to="/queues/filing" replace />} />
+            <Route path="/queues/filing" element={<Navigate to="/all-requests" replace />} />
+            <Route path="/queues/print" element={<Navigate to="/all-requests" replace />} />
             <Route
               path="/all-requests"
               element={

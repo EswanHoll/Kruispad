@@ -31,6 +31,8 @@ Owner decisions from Grill session (2026-12-11):
 6. **Hub:** No GekkoFlow link in this release. Future integration is optional and non-blocking.
 7. **ADR:** This record supersedes the mount / shared-project decisions. Workflow behaviour, state machine, and file-storage rules remain unchanged.
 
+**Google OAuth GCP (CT-19):** Option 1 approved — Workspace user `gekkotech@kruispadhazeldean.co.za`, External/Production OAuth client, basic scopes `openid` / `email` / `profile`; client id/secret in Bitwarden SM `GekkoStack` (never GitHub).
+
 ## Consequences
 
 - (+) Independent deploys; no more GekkoFlow rebuilds for Kruispad changes.

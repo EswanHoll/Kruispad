@@ -19,6 +19,7 @@ const GRAPH_FILES = [
   "api/admin/registrationLogic.ts",
   "api/cron/reminders.ts",
   "api/cron/remindersLogic.ts",
+  "api/notifyLogic.ts",
   "api/_adminAuth.ts",
   "api/_env.ts",
   "api/_sendgrid.ts",

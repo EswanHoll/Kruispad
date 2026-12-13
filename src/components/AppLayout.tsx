@@ -9,7 +9,6 @@ const NAV: { to: string; label: string; roles: AppRole[] | "all" }[] = [
   { to: "/my-requests", label: "My Requests", roles: ["requestor", "admin"] },
   { to: "/queues/approval", label: "Approval Queue", roles: ["approver_1", "approver_2"] },
   { to: "/queues/payment", label: "Payment Queue", roles: ["finance"] },
-  { to: "/queues/filing", label: "Filing Queue", roles: ["admin"] },
   { to: "/all-requests", label: "All Requests", roles: ["admin"] },
   { to: "/admin/users", label: "Users", roles: ["admin"] },
 ];
@@ -18,7 +17,6 @@ export function AppLayout() {
   const { profile, signOut, user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const fromGekkoflow = new URLSearchParams(location.search).get("from") === "gekkoflow";
   const [navOpen, setNavOpen] = useState(false);
 
   useEffect(() => {
@@ -77,19 +75,6 @@ export function AppLayout() {
               {profile?.full_name || user?.email}
             </div>
             <div>{profile ? ROLE_LABELS[profile.role] : "…"}</div>
-            {fromGekkoflow && (
-              <a
-                href="https://gekkoflow.com"
-                style={{
-                  display: "inline-block",
-                  marginTop: "0.75rem",
-                  color: "#ffffff",
-                  fontWeight: 700,
-                }}
-              >
-                ← Back to GekkoFlow
-              </a>
-            )}
             <button
               type="button"
               className="btn btn-ghost"
