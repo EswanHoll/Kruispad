@@ -38,11 +38,11 @@ The operator assigns each job. Bots hand off to each other directly with SendToA
 |---|---|---|
 | **Cursor / Claude / Grok** | The job the operator names in this repo | Sandbox-as-product; inventing a crew |
 | **Linear** | Tracks the work (GekkoTech / CT) | Does not replace the file write |
-| **Operator** | Approves gates, pastes handoff prompts, returns reports | — |
+| **Operator** | Approves gates and returns reports; pastes a fenced prompt only when a Grok project session provides one | — |
 
 ### Handoff (only when this session cannot finish)
 
-Put one ready-to-copy prompt in a fenced `text` block. Do not message the other agent yourself.
+Hand off with SendToAgent to the owner named in GekkoStack docs/agents/GROKBOT_INVENTORY.md and include a Linear ticket link. Only a Grok project session (not a Grokbot) gives the operator a fenced prompt to paste.
 
 ## Task tracking (mandatory)
 
