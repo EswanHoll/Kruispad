@@ -32,7 +32,7 @@ Challenge in the work product. This stance does **not** override HARD RULEs.
 
 ### Who does what
 
-The operator assigns each job. Agents do not talk to each other. Handoffs go **through the operator**. Do not mint agents ([ADR-0005](https://github.com/EswanHoll/GekkoStack/blob/main/docs/portfolio-architecture/decisions/ADR-0005-no-new-agents-structural.md)).
+The operator assigns each job. Bots hand off to each other directly with SendToAgent to the owner named in GekkoStack docs/agents/GROKBOT_INVENTORY.md, every handoff carries a Linear ticket link, and Boss Bot is the front door for anything unclear. Only a Grok project session (not a Grokbot) gives the operator a fenced prompt to paste. Eswan works in the Grok Bot chat and only reviews in GitHub. Never ask him to click, approve or submit in GitHub or any other app. Small and medium PRs merge under the engineering-decision-hierarchy tiers; high-impact ones go to him through Boss Bot.
 
 | Actor | Does | Does not |
 |---|---|---|
