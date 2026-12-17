@@ -39,7 +39,7 @@ function renderTable(rows: PaymentRequest[]): string {
 }
 
 describe("RequestTable (CT-29)", () => {
-  it("places the Open control in the first column and centres row interaction affordances", () => {
+  it("places Open first without nesting role=link around the Open anchor", () => {
     const html = renderTable([sampleRow()]);
     const desktopStart = html.indexOf('class="panel request-table-desktop"');
     const desktopEnd = html.indexOf('class="request-card-list"');
@@ -57,9 +57,20 @@ describe("RequestTable (CT-29)", () => {
     expect(openLinkIdx).toBeGreaterThan(-1);
     expect(openLinkIdx).toBeLessThan(beneficiaryCellIdx);
     expect(html).toContain('class="request-table-row"');
-    expect(html).toContain('role="link"');
-    expect(html).toContain('tabindex="0"');
+    // Single accessible Open link — no role=link / tabindex on the row.
+    expect(html).not.toContain('role="link"');
+    expect(html).not.toContain('tabindex="0"');
     expect(html).toContain('href="/requests/11111111-1111-4111-8111-111111111111"');
+  });
+
+  it("makes mobile cards clickable with the same Open link", () => {
+    const html = renderTable([sampleRow()]);
+    const cardsStart = html.indexOf('class="request-card-list"');
+    expect(cardsStart).toBeGreaterThan(-1);
+    const cards = html.slice(cardsStart);
+    expect(cards).toContain("request-card-clickable");
+    expect(cards).toContain(">Open</a>");
+    expect(cards).toContain('href="/requests/11111111-1111-4111-8111-111111111111"');
   });
 
   it("shows a friendly muted empty beneficiary instead of a bare dash", () => {

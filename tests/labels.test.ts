@@ -15,7 +15,7 @@ import {
   formatStatusTransition,
   humanizeSnakeCase,
   isBeneficiaryEmpty,
-  isRowActivateKey,
+  shouldIgnoreRowNavigateClick,
 } from "../src/lib/labels";
 import { STATUS_LABELS } from "../src/lib/types";
 import { auditEventLifecycleRank } from "../src/lib/auditOrder";
@@ -37,6 +37,19 @@ describe("friendly UI labels (CT-29)", () => {
       file_document: "Document filed",
       cancel_request: "Cancelled",
       admin_note: "Admin note",
+      attach_pop: "Proof of payment attached",
+      attach_file: "Attachment added",
+      print_document: "Document printed",
+      reminder_3d: "Reminder sent (3 days)",
+      reminder_7d: "Reminder sent (7 days)",
+      role_change: "Role changed",
+      role_invite: "Invite recorded",
+      fred_approve: "Approved (Stage 1)",
+      fred_approve_fully: "Approved (Stage 1, complete)",
+      fred_decline: "Declined (Stage 1)",
+      anton_approve: "Approved (Stage 2)",
+      anton_approve_fully: "Approved (Stage 2, final)",
+      anton_decline: "Declined (Stage 2)",
       approve_1: "Approved (Stage 1)",
       approve_2: "Approved (Stage 2)",
       decline: "Declined",
@@ -141,11 +154,20 @@ describe("friendly UI labels (CT-29)", () => {
     expect(EMPTY_VALUE_LABEL).toBe("Not available");
   });
 
-  it("recognises Enter and Space as row activation keys", () => {
-    expect(isRowActivateKey("Enter")).toBe(true);
-    expect(isRowActivateKey(" ")).toBe(true);
-    expect(isRowActivateKey("Tab")).toBe(false);
-    expect(isRowActivateKey("Escape")).toBe(false);
+  it("ignores row navigation clicks on nested controls or text selection", () => {
+    expect(
+      shouldIgnoreRowNavigateClick({ target: null, selectionCollapsed: true }),
+    ).toBe(false);
+    expect(
+      shouldIgnoreRowNavigateClick({ target: null, selectionCollapsed: false }),
+    ).toBe(true);
+  });
+
+  it("maps legacy document_printed status for audit history", () => {
+    expect(formatStatusLabel("document_printed")).toBe("Document printed");
+    expect(formatStatusTransition("paid", "document_printed")).toBe(
+      "Paid to Document printed",
+    );
   });
 
   it("uses plain English for the stuck list heading (no ≥ symbol)", () => {

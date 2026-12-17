@@ -3,13 +3,19 @@ import { formatSast, formatZar } from "@/lib/format";
 import {
   formatBeneficiaryLabel,
   isBeneficiaryEmpty,
-  isRowActivateKey,
+  shouldIgnoreRowNavigateClick,
 } from "@/lib/labels";
 import { PAYMENT_TYPE_LABELS, type PaymentRequest } from "@/lib/types";
 import { StatusBadge } from "./StatusBadge";
 
 function requestPath(id: string): string {
   return `/requests/${id}`;
+}
+
+function selectionIsCollapsed(): boolean {
+  if (typeof window === "undefined") return true;
+  const selection = window.getSelection();
+  return !selection || selection.isCollapsed;
 }
 
 export function RequestTable({ rows }: { rows: PaymentRequest[] }) {
@@ -21,6 +27,18 @@ export function RequestTable({ rows }: { rows: PaymentRequest[] }) {
 
   const openRequest = (id: string) => {
     navigate(requestPath(id));
+  };
+
+  const onRowActivate = (id: string, event: { target: EventTarget | null }) => {
+    if (
+      shouldIgnoreRowNavigateClick({
+        target: event.target,
+        selectionCollapsed: selectionIsCollapsed(),
+      })
+    ) {
+      return;
+    }
+    openRequest(id);
   };
 
   return (
@@ -48,22 +66,10 @@ export function RequestTable({ rows }: { rows: PaymentRequest[] }) {
                 <tr
                   key={row.id}
                   className="request-table-row"
-                  tabIndex={0}
-                  role="link"
-                  aria-label={`Open request for ${beneficiary}`}
-                  onClick={() => openRequest(row.id)}
-                  onKeyDown={(event) => {
-                    if (!isRowActivateKey(event.key)) return;
-                    event.preventDefault();
-                    openRequest(row.id);
-                  }}
+                  onClick={(event) => onRowActivate(row.id, event)}
                 >
                   <td className="request-table-open-col">
-                    <Link
-                      className="btn btn-ghost"
-                      to={requestPath(row.id)}
-                      onClick={(event) => event.stopPropagation()}
-                    >
+                    <Link className="btn btn-ghost" to={requestPath(row.id)}>
                       Open
                     </Link>
                   </td>
@@ -91,7 +97,11 @@ export function RequestTable({ rows }: { rows: PaymentRequest[] }) {
           const beneficiary = formatBeneficiaryLabel(row.beneficiary_name);
           const beneficiaryEmpty = isBeneficiaryEmpty(row.beneficiary_name);
           return (
-            <li key={row.id} className="panel request-card">
+            <li
+              key={row.id}
+              className="panel request-card request-card-clickable"
+              onClick={(event) => onRowActivate(row.id, event)}
+            >
               <div className="request-card-head">
                 <strong
                   className={`request-card-title${beneficiaryEmpty ? " muted-empty" : ""}`}

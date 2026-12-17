@@ -4,8 +4,8 @@
   Brand tokens from https://kruispadhazeldean.co.za Elementor kit (post-23):
   primary #67A7C2, secondary #73CCB7, accent #FF9731, text #212121,
   surface dark #2E2E2E, sand #E5D3B3, green #7BAE7F, paper #FAFAF7, navy #1D3557.
-  Fonts: Montserrat (body + headings, CT-29), Capriola (brand accent).
-  Baskervville retained only as --font-display alias for email/legacy; app UI headings use body sans.
+  Fonts: Montserrat (body + headings), Capriola (brand accent).
+  --font-display aliases --font-body so headings stay sans-serif (CT-29).
 */
 :root {
   --kp-ink: #212121;
@@ -570,6 +570,14 @@ select {
   flex-direction: column;
   gap: 0.75rem;
   margin: 0;
+}
+
+.request-card-clickable {
+  cursor: pointer;
+}
+
+.request-card-clickable:hover {
+  background: color-mix(in srgb, var(--kp-primary) 6%, #ffffff);
 }
 
 .request-card-head {

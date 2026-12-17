@@ -29,10 +29,32 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   file_document: "Document filed",
   cancel_request: "Cancelled",
   admin_note: "Admin note",
-  // Ticket / informal aliases — never leak if they appear in data
+  // Attachments (CT-11 / wave2)
+  attach_pop: "Proof of payment attached",
+  attach_file: "Attachment added",
+  // Reminders (CT-12)
+  reminder_3d: "Reminder sent (3 days)",
+  reminder_7d: "Reminder sent (7 days)",
+  // Admin / invite audit
+  role_change: "Role changed",
+  role_invite: "Invite recorded",
+  // Legacy pre-alignment actions (may still appear on imported history)
+  print_document: "Document printed",
+  fred_approve: "Approved (Stage 1)",
+  fred_approve_fully: "Approved (Stage 1, complete)",
+  fred_decline: "Declined (Stage 1)",
+  anton_approve: "Approved (Stage 2)",
+  anton_approve_fully: "Approved (Stage 2, final)",
+  anton_decline: "Declined (Stage 2)",
+  // Ticket / informal aliases (never leak if they appear in data)
   approve_1: "Approved (Stage 1)",
   approve_2: "Approved (Stage 2)",
   decline: "Declined",
+};
+
+/** Extra status strings that may appear in audit history but are not live RequestStatus. */
+const EXTRA_STATUS_LABELS: Record<string, string> = {
+  document_printed: "Document printed",
 };
 
 const LANE_STATUS_LABELS: Record<LaneStatus, string> = {
@@ -58,9 +80,10 @@ export function humanizeSnakeCase(raw: string): string {
 
 export function formatStatusLabel(status: string | null | undefined): string {
   if (status == null || String(status).trim() === "") return "Unknown";
-  const key = String(status).trim() as RequestStatus;
-  if (key in STATUS_LABELS) return STATUS_LABELS[key];
-  return humanizeSnakeCase(String(status));
+  const key = String(status).trim();
+  if (key in STATUS_LABELS) return STATUS_LABELS[key as RequestStatus];
+  if (key in EXTRA_STATUS_LABELS) return EXTRA_STATUS_LABELS[key];
+  return humanizeSnakeCase(key);
 }
 
 export function formatLaneStatusLabel(status: string | null | undefined): string {
@@ -143,9 +166,27 @@ export function formatOptionalText(
   return trimmed.length > 0 ? trimmed : emptyLabel;
 }
 
-/** True when a keyboard event should activate a clickable table row. */
-export function isRowActivateKey(key: string): boolean {
-  return key === "Enter" || key === " ";
+/**
+ * True when a row/card click should be ignored because the user hit a nested
+ * control (e.g. the Open link) or selected text.
+ */
+export function shouldIgnoreRowNavigateClick(opts: {
+  target: EventTarget | null;
+  selectionCollapsed?: boolean;
+}): boolean {
+  if (opts.selectionCollapsed === false) return true;
+  const target = opts.target;
+  if (
+    !target ||
+    typeof (target as Element).closest !== "function"
+  ) {
+    return false;
+  }
+  return Boolean(
+    (target as Element).closest(
+      "a, button, input, select, textarea, label, [role='button']",
+    ),
+  );
 }
 
 /** Admin stuck-list heading (CT-29 / CT-12). Threshold logic stays ≥7 days. */
