@@ -48,11 +48,11 @@ export function RegisterPage() {
         {done ? (
           <div className="panel" style={{ margin: 0 }}>
             <p style={{ marginTop: 0, fontWeight: 600, color: "var(--kp-navy)" }}>
-              Request received — an admin will review it and email you once approved.
+              Request received. An admin will review it and email you once approved.
             </p>
             <p style={{ color: "var(--kp-ink)" }}>
               Until approved you cannot view church payment data. Signing in while pending shows
-              only the onboarding landing page — check in with Elsje (
+              only the onboarding landing page. Check in with Elsje (
               admin@kruispadhazeldean.co.za).
             </p>
             <Link className="login-text-link" to="/login">

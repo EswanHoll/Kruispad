@@ -4,7 +4,8 @@
   Brand tokens from https://kruispadhazeldean.co.za Elementor kit (post-23):
   primary #67A7C2, secondary #73CCB7, accent #FF9731, text #212121,
   surface dark #2E2E2E, sand #E5D3B3, green #7BAE7F, paper #FAFAF7, navy #1D3557.
-  Fonts: Baskervville (display), Montserrat (body), Capriola (accent).
+  Fonts: Montserrat (body + headings, CT-29), Capriola (brand accent).
+  Baskervville retained only as --font-display alias for email/legacy; app UI headings use body sans.
 */
 :root {
   --kp-ink: #212121;
@@ -29,8 +30,9 @@
   --kp-coral: var(--kp-accent);
   --kp-coral-2: var(--kp-accent-2);
   --kp-gold: #e0a84a;
-  --font-display: "Baskervville", "Times New Roman", serif;
   --font-body: "Montserrat", system-ui, sans-serif;
+  /* Headings use the same clean sans as body (CT-29). */
+  --font-display: var(--font-body);
   --font-accent: "Capriola", "Montserrat", system-ui, sans-serif;
 }
 
@@ -61,9 +63,11 @@ h1,
 h2,
 h3,
 .display {
-  font-family: var(--font-display);
+  font-family: var(--font-body);
   font-weight: 700;
   letter-spacing: -0.01em;
+  line-height: 1.25;
+  color: var(--kp-navy);
 }
 
 a {
@@ -80,7 +84,6 @@ select {
 
 /*
   Financial figures + KPI/metric counts: body sans with fixed-width digits.
-  Never use --font-display (Baskervville) on amounts or metric numbers.
   Declared after `font: inherit` so amount inputs keep tabular figures.
 */
 .tabular-num {
@@ -91,8 +94,9 @@ select {
 }
 
 .app-shell {
-  --sidebar-rail: 4.5rem;
-  --sidebar-expanded: 16.25rem;
+  /* Rail fits a 16px chevron; expanded fits logo + full brand + subtle pin (CT-29). */
+  --sidebar-rail: 3.5rem;
+  --sidebar-expanded: 18rem;
   display: grid;
   grid-template-columns: var(--sidebar-expanded) minmax(0, 1fr);
   min-height: 100vh;
@@ -143,39 +147,45 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.5rem;
   min-width: 0;
 }
 
 .sidebar-controls {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.25rem;
   flex-shrink: 0;
 }
 
-.sidebar-icon-btn {
+/* GekkoFlow-style: ~28px ghost hit target, no bulky border/box (CT-29). */
+.sidebar-control-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.1rem;
-  height: 2.1rem;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-  border-radius: 0.5rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  border-radius: 0.4rem;
   cursor: pointer;
   padding: 0;
+  flex-shrink: 0;
 }
 
-.sidebar-icon-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
+.sidebar-control-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
 }
 
-.sidebar-icon-btn[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--kp-accent) 55%, transparent);
-  border-color: color-mix(in srgb, var(--kp-accent) 70%, #ffffff);
-  color: #1a1208;
+.sidebar-control-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--kp-primary) 80%, #ffffff);
+  outline-offset: 2px;
+}
+
+.sidebar-control-btn[aria-pressed="true"] {
+  color: var(--kp-secondary);
 }
 
 .nav-toggle {
@@ -255,51 +265,46 @@ select {
 .brand-block {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.65rem;
   min-width: 0;
   flex: 1 1 auto;
-  overflow: hidden;
 }
 
 .brand-copy {
   min-width: 0;
   flex: 1 1 auto;
-  overflow: hidden;
 }
 
 .brand-logo {
-  width: 52px;
-  height: 52px;
+  width: 40px;
+  height: 40px;
   object-fit: contain;
   flex-shrink: 0;
   border-radius: 0.35rem;
   background: rgba(255, 255, 255, 0.08);
 }
 
+/* Expanded header: full title/subtitle, never truncate (CT-29). */
 .brand {
   font-family: var(--font-accent);
-  font-size: 1.45rem;
+  font-size: 1.25rem;
   font-weight: 400;
   color: #ffffff;
   line-height: 1.15;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .brand-sub {
   color: color-mix(in srgb, var(--kp-secondary) 75%, #ffffff);
-  font-size: 0.85rem;
-  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  margin-top: 0.15rem;
   font-weight: 500;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Collapsed rail (desktop, unpinned, not flyout-expanded) */
 @media (min-width: 901px) {
-  .sidebar.is-unpinned:not(.is-flyout) .brand-copy,
+  .sidebar.is-unpinned:not(.is-flyout) .brand-block,
   .sidebar.is-unpinned:not(.is-flyout) .nav-link-label,
   .sidebar.is-unpinned:not(.is-flyout) .sidebar-user-name,
   .sidebar.is-unpinned:not(.is-flyout) .sidebar-user-role,
@@ -308,32 +313,22 @@ select {
   }
 
   .sidebar.is-unpinned:not(.is-flyout) {
-    padding-left: 0.65rem;
-    padding-right: 0.65rem;
+    padding: 1rem 0.4rem 1.5rem;
     align-items: stretch;
   }
 
   .sidebar.is-unpinned:not(.is-flyout) .sidebar-top {
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .sidebar.is-unpinned:not(.is-flyout) .brand-block {
     justify-content: center;
   }
 
-  .sidebar.is-unpinned:not(.is-flyout) .brand-logo {
-    width: 40px;
-    height: 40px;
-  }
-
   .sidebar.is-unpinned:not(.is-flyout) .sidebar-controls {
-    flex-direction: column;
+    width: 100%;
+    justify-content: center;
   }
 
   .sidebar.is-unpinned:not(.is-flyout) .nav-link {
     justify-content: center;
-    padding: 0.7rem 0.45rem;
+    padding: 0.7rem 0.35rem;
   }
 
   .sidebar.is-unpinned:not(.is-flyout) .sidebar-footer {
@@ -644,13 +639,50 @@ select {
   text-align: left;
   padding: 0.75rem 0.5rem;
   border-bottom: 1px solid color-mix(in srgb, var(--kp-navy) 12%, transparent);
-  vertical-align: top;
+  vertical-align: middle;
   word-break: break-word;
 }
 
-.table th:last-child,
-.table td:last-child {
+.table th.request-table-open-col,
+.table td.request-table-open-col {
+  width: 1%;
   white-space: nowrap;
+  vertical-align: middle;
+}
+
+.table tbody tr.request-table-row {
+  cursor: pointer;
+}
+
+.table tbody tr.request-table-row:hover {
+  background: color-mix(in srgb, var(--kp-primary) 8%, transparent);
+}
+
+.table tbody tr.request-table-row:focus {
+  outline: none;
+}
+
+.table tbody tr.request-table-row:focus-visible {
+  outline: 2px solid var(--kp-primary);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--kp-primary) 10%, transparent);
+}
+
+.muted-empty {
+  color: color-mix(in srgb, var(--kp-ink) 55%, transparent);
+  font-weight: 500;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 @media (max-width: 900px) {

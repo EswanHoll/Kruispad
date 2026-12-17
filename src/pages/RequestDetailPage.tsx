@@ -7,6 +7,13 @@ import { TabularNum } from "@/components/TabularNum";
 import { getRequest, listAttachments, listAudit, transition, uploadAttachment } from "@/lib/api";
 import { formatSast, formatZar } from "@/lib/format";
 import {
+  formatAuditActionLabel,
+  formatBeneficiaryLabel,
+  formatLaneStatusLabel,
+  formatStatusTransition,
+  isBeneficiaryEmpty,
+} from "@/lib/labels";
+import {
   PAYMENT_TYPE_LABELS,
   type AuditEvent,
   type PaymentRequest,
@@ -122,7 +129,12 @@ export function RequestDetailPage() {
     <div className="rise" style={{ display: "grid", gap: "1.25rem", maxWidth: "min(900px, 100%)" }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", minWidth: 0 }}>
         <div style={{ minWidth: 0 }}>
-          <h1 style={{ margin: 0, overflowWrap: "anywhere" }}>{request.beneficiary_name}</h1>
+          <h1
+            style={{ margin: 0, overflowWrap: "anywhere" }}
+            className={isBeneficiaryEmpty(request.beneficiary_name) ? "muted-empty" : undefined}
+          >
+            {formatBeneficiaryLabel(request.beneficiary_name)}
+          </h1>
           <p style={{ margin: "0.35rem 0 0" }}>
             <StatusBadge status={request.status} /> · {PAYMENT_TYPE_LABELS[request.payment_type]} ·{" "}
             <TabularNum>{formatZar(Number(request.amount))}</TabularNum>
@@ -142,11 +154,11 @@ export function RequestDetailPage() {
         </p>
         <div dangerouslySetInnerHTML={{ __html: request.description }} />
         <p>
-          <strong>Approver 1:</strong> {request.approver_1_status}
+          <strong>Approver 1:</strong> {formatLaneStatusLabel(request.approver_1_status)}
           {request.approver_1_action_at ? ` · ${formatSast(request.approver_1_action_at)}` : ""}
         </p>
         <p>
-          <strong>Approver 2:</strong> {request.approver_2_status}
+          <strong>Approver 2:</strong> {formatLaneStatusLabel(request.approver_2_status)}
           {request.approver_2_action_at ? ` · ${formatSast(request.approver_2_action_at)}` : ""}
         </p>
         <h3>Request attachments</h3>
@@ -236,7 +248,7 @@ export function RequestDetailPage() {
             <>
               <div className="field" style={{ width: "100%" }}>
                 <label htmlFor="pop-upload">
-                  Proof of Payment (required before Mark paid) — PDF, JPG, PNG · max{" "}
+                  Proof of Payment (required before Mark paid). PDF, JPG, PNG. Max{" "}
                   {MAX_UPLOAD_BYTES / (1024 * 1024)} MB · up to {MAX_POP_ATTACHMENTS} files
                 </label>
                 <input
@@ -295,10 +307,11 @@ export function RequestDetailPage() {
         <ul className="timeline">
           {audit.map((event) => (
             <li key={event.id}>
-              <strong>{event.action}</strong>
+              <strong>{formatAuditActionLabel(event.action)}</strong>
               {event.payload?.channel === "auto" ? " (automatic)" : null}
               <div style={{ fontSize: "0.9rem" }}>
-                {event.from_status ?? "—"} → {event.to_status ?? "—"} · {formatSast(event.created_at)}
+                {formatStatusTransition(event.from_status, event.to_status)} ·{" "}
+                {formatSast(event.created_at)}
               </div>
               {event.reason && <div>Reason: {event.reason}</div>}
             </li>

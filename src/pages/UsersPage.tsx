@@ -71,8 +71,8 @@ export function UsersPage() {
       toast.success(
         result.emailSent
           ? result.mode === "recovery"
-            ? "Invite saved — existing account emailed a set-password link"
-            : "Invite sent — they got an email to set their password"
+            ? "Invite saved. Existing account emailed a set-password link."
+            : "Invite sent. They got an email to set their password."
           : "Invite saved (set-password email was not sent)",
       );
       setEmail("");
@@ -95,7 +95,7 @@ export function UsersPage() {
         const roleLabel = ROLE_LABELS[result.role];
         toast.success(
           result.emailSent
-            ? `Approved ${result.email} as ${roleLabel} — set-password email sent`
+            ? `Approved ${result.email} as ${roleLabel}. Set-password email sent.`
             : `Approved ${result.email} as ${roleLabel}`,
         );
       } else {
@@ -145,7 +145,7 @@ export function UsersPage() {
       if (result.outcome === "deleted") {
         toast.success(`Deleted ${result.email}`);
       } else {
-        toast.success(`${result.email} deactivated — ${result.reason}`);
+        toast.success(`${result.email} deactivated. ${result.reason}`);
       }
       await reload();
     } catch (err) {
@@ -162,9 +162,9 @@ export function UsersPage() {
         Two onboarding paths: <strong>invite now</strong> (set-password email immediately), or
         approve a <strong>self-registration</strong> request (default role: Requestor). Open
         sign-up stays off until an admin approves. Pending registrants who sign in see only an
-        onboarding landing page — zero payment data. Approver 1, Approver 2, and Finance each allow
-        one active holder — reassigning demotes the previous holder to Requestor and writes the
-        Audit Trail. Do not seed real emails in git.
+        onboarding landing page with zero payment data. Approver 1, Approver 2, and Finance each
+        allow one active holder. Reassigning demotes the previous holder to Requestor and writes
+        the Audit Trail. Do not seed real emails in git.
       </p>
 
       <section className="panel" style={{ marginBottom: 16 }}>
@@ -189,7 +189,9 @@ export function UsersPage() {
                   <tr key={row.id}>
                     <td>{row.full_name}</td>
                     <td>{row.email}</td>
-                    <td style={{ maxWidth: 220, whiteSpace: "pre-wrap" }}>{row.note || "—"}</td>
+                    <td style={{ maxWidth: 220, whiteSpace: "pre-wrap" }}>
+                      {row.note?.trim() ? row.note : <span className="muted-empty">No note</span>}
+                    </td>
                     <td>{formatSast(row.created_at)}</td>
                     <td>
                       <select

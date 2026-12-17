@@ -3,12 +3,11 @@ import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import {
   CheckSquare,
+  ChevronRight,
   FilePlus,
   Files,
   LayoutDashboard,
   List,
-  PanelLeftClose,
-  PanelLeftOpen,
   Pin,
   PinOff,
   Users,
@@ -17,8 +16,11 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/auth/useAuth";
 import {
+  SIDEBAR_BRAND_SUBTITLE,
+  SIDEBAR_BRAND_TITLE,
   readSidebarPrefs,
   setSidebarPinned,
+  sidebarHeaderControl,
   type SidebarPrefs,
 } from "@/lib/sidebarPrefs";
 import { ROLE_LABELS, type AppRole } from "@/lib/types";
@@ -65,6 +67,7 @@ export function AppLayout() {
 
   const pinned = prefs.pinned;
   const desktopExpanded = pinned || flyoutOpen;
+  const headerControl = sidebarHeaderControl({ pinned, flyoutOpen });
 
   function persistPinned(nextPinned: boolean) {
     setPrefs(setSidebarPinned(nextPinned));
@@ -97,46 +100,46 @@ export function AppLayout() {
               className="brand-logo"
               src="/kruispad-logo.png"
               alt="Kruispad Hazeldean Gemeente"
-              width={52}
-              height={52}
+              width={40}
+              height={40}
             />
             <div className="brand-copy">
-              <div className="brand">Kruispad</div>
-              <div className="brand-sub">Payment Requests</div>
+              <div className="brand">{SIDEBAR_BRAND_TITLE}</div>
+              <div className="brand-sub">{SIDEBAR_BRAND_SUBTITLE}</div>
             </div>
           </div>
           <div className="sidebar-controls">
+            {/*
+              GekkoFlow pattern: one subtle desktop control.
+              Collapsed rail → ChevronRight; hover-expanded → PinOff; pinned → Pin.
+              Click always toggles pin (hover expands temporarily when unpinned).
+            */}
             <button
               type="button"
-              className="sidebar-icon-btn sidebar-desktop-only"
+              className="sidebar-control-btn sidebar-desktop-only"
               aria-pressed={pinned}
-              aria-label={pinned ? "Unpin sidebar" : "Pin sidebar open"}
-              title={pinned ? "Unpin sidebar" : "Pin sidebar open"}
+              aria-label={
+                headerControl === "pin"
+                  ? "Unpin sidebar"
+                  : headerControl === "chevron"
+                    ? "Expand and pin sidebar"
+                    : "Pin sidebar open"
+              }
+              title={
+                headerControl === "pin"
+                  ? "Unpin sidebar"
+                  : headerControl === "chevron"
+                    ? "Expand and pin sidebar"
+                    : "Pin sidebar open"
+              }
               onClick={() => persistPinned(!pinned)}
             >
-              {pinned ? <Pin size={18} aria-hidden /> : <PinOff size={18} aria-hidden />}
-            </button>
-            <button
-              type="button"
-              className="sidebar-icon-btn sidebar-desktop-only"
-              aria-expanded={desktopExpanded}
-              aria-controls="app-nav"
-              aria-label={pinned ? "Collapse sidebar" : "Expand sidebar"}
-              title={pinned ? "Collapse sidebar" : "Expand sidebar"}
-              onClick={() => {
-                if (pinned) {
-                  persistPinned(false);
-                  return;
-                }
-                // Unpinned: open only. If hover already opened the flyout, keep it
-                // open instead of toggling closed under the cursor.
-                setFlyoutOpen(true);
-              }}
-            >
-              {pinned ? (
-                <PanelLeftClose size={18} aria-hidden />
+              {headerControl === "pin" ? (
+                <Pin size={16} aria-hidden />
+              ) : headerControl === "chevron" ? (
+                <ChevronRight size={16} aria-hidden />
               ) : (
-                <PanelLeftOpen size={18} aria-hidden />
+                <PinOff size={16} aria-hidden />
               )}
             </button>
             <button

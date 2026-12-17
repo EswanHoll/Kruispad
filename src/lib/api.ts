@@ -139,7 +139,7 @@ export async function submitRegistration(
   };
   if (!res.ok) {
     if (body.error === "rate_limited") {
-      throw new Error("Too many requests — wait a minute and try again.");
+      throw new Error("Too many requests. Wait a minute and try again.");
     }
     throw new Error(body.error ?? `Registration failed (${res.status})`);
   }

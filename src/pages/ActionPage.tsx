@@ -11,6 +11,7 @@ import {
   terminalRequestSummary,
   usableRequestSummary,
 } from "@/lib/actionLinkSummary";
+import { formatAuditActionLabel } from "@/lib/labels";
 import { API } from "@/lib/paths";
 import {
   MAX_POP_ATTACHMENTS,
@@ -226,7 +227,7 @@ export function ActionPage() {
   const terminal = terminalFromPreview(preview);
   const label = isEmailAction(preview.action)
     ? actionButtonLabel(preview.action)
-    : preview.action;
+    : formatAuditActionLabel(preview.action);
   const needsReason = isEmailAction(preview.action) && actionRequiresReason(preview.action);
   const needsPop = Boolean(preview.requiresPop);
   const requestAttachments = preview.attachments.filter((a) => a.attachment_kind !== "pop");
@@ -264,7 +265,7 @@ export function ActionPage() {
       <div className="login-card action-card rise">
         <h1>Kruispad</h1>
         <p style={{ marginTop: 0, fontWeight: 600, color: "var(--kp-teal)" }}>
-          Hello {preview.recipientName || "there"} — confirm <strong>{label}</strong>
+          Hello {preview.recipientName || "there"}. Confirm <strong>{label}</strong>
         </p>
 
         {done ? (
@@ -316,7 +317,7 @@ export function ActionPage() {
                       </li>
                     ))}
                     {popAttachments.length === 0 && popUploaded === 0 && (
-                      <li>None yet — required before Mark Paid</li>
+                      <li>None yet (required before Mark Paid)</li>
                     )}
                     {popUploaded > popAttachments.length && (
                       <li>
@@ -334,7 +335,7 @@ export function ActionPage() {
             {needsPop && (
               <div className="field">
                 <label htmlFor="pop">
-                  Proof of Payment (required) — PDF, JPG, PNG · max{" "}
+                  Proof of Payment (required). PDF, JPG, PNG. Max{" "}
                   {MAX_UPLOAD_BYTES / (1024 * 1024)} MB · up to{" "}
                   {preview.maxPopAttachments ?? MAX_POP_ATTACHMENTS} files
                 </label>

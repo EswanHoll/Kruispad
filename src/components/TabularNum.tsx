@@ -3,7 +3,6 @@ import { clsx } from "clsx";
 
 /**
  * Body sans + tabular figures for monetary amounts and KPI/metric counts.
- * Keeps Baskervville display font off financial numbers.
  */
 export function TabularNum({
   children,
