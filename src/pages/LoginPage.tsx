@@ -53,7 +53,7 @@ export function LoginPage() {
       });
       if (error) throw error;
       setSent(true);
-      toast.success("Magic link sent — check your email");
+      toast.success("Magic link sent. Check your email.");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not send magic link";
       toast.error(mapLoginErrorMessage(message, "magic"));

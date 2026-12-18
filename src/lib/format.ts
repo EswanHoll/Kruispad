@@ -27,7 +27,7 @@ export function joinSummaryParts(
 }
 
 export function formatSast(iso: string | null | undefined): string {
-  if (!iso) return "—";
+  if (!iso) return "Not available";
   return new Intl.DateTimeFormat("en-ZA", {
     timeZone: "Africa/Johannesburg",
     dateStyle: "medium",

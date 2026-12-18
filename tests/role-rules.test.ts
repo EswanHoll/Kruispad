@@ -28,7 +28,9 @@ describe("role rules (CT-9)", () => {
     expect(ROLE_LABELS.requestor).toBe("Requestor");
     expect(ROLE_LABELS.approver_1).toBe("Approver 1");
     expect(ROLE_LABELS.approver_2).toBe("Approver 2");
-    expect(STATUS_LABELS.filed).toBe("05 Filed");
+    expect(STATUS_LABELS.filed).toBe("Filed");
     expect(STATUS_LABELS.cancelled).toBe("Cancelled");
+    expect(STATUS_LABELS.drafted).toBe("Draft");
+    expect(STATUS_LABELS.fully_approved).toBe("Fully approved");
   });
 });

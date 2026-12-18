@@ -1,6 +1,8 @@
 /**
  * Desktop sidebar pin/collapse preference (CT-22).
  * Safe for SSR and environments where localStorage is unavailable.
+ * Header control icons follow the GekkoFlow single-button pattern (CT-29):
+ * collapsed rail → chevron; hover-expanded → pin-off; pinned → pin.
  */
 
 export const SIDEBAR_PREFS_KEY = "kruispad.sidebar";
@@ -9,6 +11,22 @@ export type SidebarPrefs = {
   /** When true, sidebar stays expanded beside main content. */
   pinned: boolean;
 };
+
+export type SidebarHeaderControl = "chevron" | "pin" | "pin-off";
+
+/** Brand copy used in the expanded sidebar header (must never truncate). */
+export const SIDEBAR_BRAND_TITLE = "Kruispad";
+export const SIDEBAR_BRAND_SUBTITLE = "Payment Requests";
+
+/** Which single header control to show for the current pin/flyout state. */
+export function sidebarHeaderControl(opts: {
+  pinned: boolean;
+  flyoutOpen: boolean;
+}): SidebarHeaderControl {
+  if (opts.pinned) return "pin";
+  if (opts.flyoutOpen) return "pin-off";
+  return "chevron";
+}
 
 export const DEFAULT_SIDEBAR_PREFS: SidebarPrefs = {
   pinned: true,

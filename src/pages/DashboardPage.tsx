@@ -9,7 +9,12 @@ import {
 } from "@/lib/api";
 import { TabularNum } from "@/components/TabularNum";
 import { formatZar } from "@/lib/format";
-import { STATUS_LABELS } from "@/lib/types";
+import {
+  EMPTY_VALUE_LABEL,
+  STUCK_LIST_HEADING,
+  formatBeneficiaryLabel,
+  formatStatusLabel,
+} from "@/lib/labels";
 
 export function DashboardPage() {
   const { profile, user } = useAuth();
@@ -44,16 +49,16 @@ export function DashboardPage() {
       <div className="stat-grid">
         <div className="stat">
           <div>Pending for you</div>
-          <div className="value tabular-num">{stats?.pending ?? "—"}</div>
+          <div className="value tabular-num">{stats?.pending ?? EMPTY_VALUE_LABEL}</div>
         </div>
         <div className="stat">
           <div>Approved this month</div>
-          <div className="value tabular-num">{stats?.approvedThisMonth ?? "—"}</div>
+          <div className="value tabular-num">{stats?.approvedThisMonth ?? EMPTY_VALUE_LABEL}</div>
         </div>
         <div className="stat">
           <div>Total paid spend</div>
           <div className="value tabular-num">
-            {stats ? formatZar(stats.totalSpendZar) : "—"}
+            {stats ? formatZar(stats.totalSpendZar) : EMPTY_VALUE_LABEL}
           </div>
           <div style={{ fontSize: "0.85rem", marginTop: "0.35rem", opacity: 0.85 }}>
             recorded, not reconciled
@@ -63,7 +68,7 @@ export function DashboardPage() {
 
       {profile?.role === "admin" && (
         <section className="panel" style={{ marginTop: "1.5rem" }}>
-          <h2 style={{ marginTop: 0 }}>Stuck list (≥7 days waiting)</h2>
+          <h2 style={{ marginTop: 0 }}>{STUCK_LIST_HEADING}</h2>
           <p style={{ marginTop: 0 }}>
             Open requests waiting on Approver or Finance. Reminder emails fire at 3 and 7 days
             (once per stage).
@@ -75,10 +80,10 @@ export function DashboardPage() {
               {stuck.map((row) => (
                 <li key={row.id}>
                   <Link to={`/requests/${row.id}`}>
-                    {row.beneficiary_name} —{" "}
-                    <TabularNum>{formatZar(row.amount)}</TabularNum>
+                    {formatBeneficiaryLabel(row.beneficiary_name)}{" "}
+                    (<TabularNum>{formatZar(row.amount)}</TabularNum>)
                   </Link>{" "}
-                  · {STATUS_LABELS[row.status]} ·{" "}
+                  · {formatStatusLabel(row.status)} ·{" "}
                   <TabularNum>{row.days_waiting}</TabularNum> days
                 </li>
               ))}

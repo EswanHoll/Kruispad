@@ -125,12 +125,13 @@ export interface PaymentRequestInput {
   amount: number;
 }
 
+/** Plain status labels for badges, filters, tables, and audit (CT-29: no numbered prefixes). */
 export const STATUS_LABELS: Record<RequestStatus, string> = {
-  drafted: "01 Drafted",
-  submitted: "02 Submitted",
-  fully_approved: "03 Fully Approved",
-  paid: "04 Paid",
-  filed: "05 Filed",
+  drafted: "Draft",
+  submitted: "Submitted",
+  fully_approved: "Fully approved",
+  paid: "Paid",
+  filed: "Filed",
   cancelled: "Cancelled",
 };
 
