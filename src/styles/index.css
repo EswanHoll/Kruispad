@@ -339,13 +339,17 @@ select {
 
 .main {
   grid-column: 2;
-  padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 3rem;
+  display: flex;
+  flex-direction: column;
+  padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 1.5rem;
   min-width: 0;
   max-width: 100%;
   overflow-x: hidden;
+  min-height: 100vh;
 }
 
 .main-inner {
+  flex: 1;
   min-width: 0;
   max-width: 100%;
   width: 100%;
@@ -784,8 +788,11 @@ select {
 
 .login-hero {
   min-height: 100vh;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
   padding: clamp(0.75rem, 3vw, 2rem);
   width: 100%;
   max-width: 100%;
@@ -793,6 +800,25 @@ select {
   background:
     linear-gradient(135deg, rgba(29, 53, 87, 0.92), rgba(255, 151, 49, 0.55)),
     radial-gradient(circle at 20% 20%, #fafaf7, #1d3557 70%);
+}
+
+.login-hero .site-credit-footer {
+  margin-top: auto;
+  padding-top: 0.5rem;
+}
+
+.login-hero .site-credit-footer__text {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.login-hero .site-credit-footer a {
+  color: rgba(255, 255, 255, 0.92);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.login-hero .site-credit-footer a:hover {
+  color: #ffffff;
 }
 
 .login-card {
@@ -821,8 +847,7 @@ select {
 @media (max-width: 420px) {
   .login-hero {
     padding: 0.75rem;
-    place-items: stretch;
-    align-content: center;
+    align-items: stretch;
   }
 
   .login-card,
@@ -936,4 +961,51 @@ select {
   min-width: 0;
   max-width: 100%;
   animation: rise-in 0.35s ease both;
+}
+
+/* GT-879: subtle GekkoTech credit — login + app shell + static index.html fallback */
+.site-credit-footer {
+  flex-shrink: 0;
+  width: 100%;
+  text-align: center;
+  padding: 0.75rem 1rem 0;
+}
+
+.site-credit-footer__text {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: color-mix(in srgb, var(--kp-ink) 48%, transparent);
+}
+
+.site-credit-footer a {
+  color: color-mix(in srgb, var(--kp-navy) 72%, transparent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.site-credit-footer a:hover {
+  color: var(--kp-navy);
+}
+
+/* Static crawler footer outside #root; hide once React has mounted. */
+#site-credit-seo {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 0;
+  padding: 0.65rem 1rem 0.85rem;
+  pointer-events: none;
+  background: transparent;
+}
+
+#site-credit-seo a {
+  pointer-events: auto;
+}
+
+body.app-mounted #site-credit-seo {
+  display: none;
 }

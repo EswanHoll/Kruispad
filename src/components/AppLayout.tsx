@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/auth/useAuth";
+import { SiteCreditFooter } from "@/components/SiteCreditFooter";
 import {
   SIDEBAR_BRAND_SUBTITLE,
   SIDEBAR_BRAND_TITLE,
@@ -189,6 +190,7 @@ export function AppLayout() {
         <div className="main-inner">
           <Outlet />
         </div>
+        <SiteCreditFooter />
       </main>
     </div>
   );
