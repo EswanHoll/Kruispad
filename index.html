@@ -15,6 +15,19 @@
   </head>
   <body>
     <div id="root"></div>
+    <!--
+      GT-879: crawler-visible credit outside #root.
+      Hidden via body.app-mounted once React mounts (see main.tsx) so the
+      in-app SiteCreditFooter is the only visible footer for users.
+    -->
+    <footer id="site-credit-seo" class="site-credit-footer">
+      <p class="site-credit-footer__text">
+        © 2026 Kruispad · Supported by
+        <a href="https://gekkotech.co.za" rel="nofollow noopener" target="_blank"
+          >GekkoTech</a
+        >
+      </p>
+    </footer>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

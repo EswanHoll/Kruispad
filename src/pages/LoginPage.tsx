@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/auth/useAuth";
+import { SiteCreditFooter } from "@/components/SiteCreditFooter";
 import { mapLoginErrorMessage } from "@/lib/loginErrors";
 import { APP_BASENAME } from "@/lib/paths";
 import { supabase } from "@/lib/supabase";
@@ -215,6 +216,7 @@ export function LoginPage() {
           </>
         )}
       </div>
+      <SiteCreditFooter />
     </div>
   );
 }

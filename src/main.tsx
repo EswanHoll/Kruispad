@@ -8,3 +8,6 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </StrictMode>,
 );
+
+// Hide the static SEO footer once React owns the UI (GT-879).
+document.body.classList.add("app-mounted");
