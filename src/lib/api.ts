@@ -242,6 +242,66 @@ export async function removeUser(userId: string): Promise<RemoveUserResult> {
   return body;
 }
 
+export type UpdateUserResult = {
+  ok: true;
+  profile: Profile;
+};
+
+function mapUpdateUserError(code: string | undefined, status: number): string {
+  switch (code) {
+    case "full_name_required":
+      return "Full name is required.";
+    case "invalid_email":
+      return "Enter a valid email address.";
+    case "invalid_role":
+      return "Choose a valid role.";
+    case "invalid_status":
+      return "Choose Active or Inactive.";
+    case "invalid_user_id":
+      return "User is required.";
+    case "not_found":
+      return "User not found.";
+    case "cannot_lock_out_self":
+      return "You cannot deactivate yourself or remove your own Admin role.";
+    case "cannot_demote_last_admin":
+      return "Cannot deactivate or demote the last active admin.";
+    case "email_already_in_use":
+      return "That email is already in use by another account.";
+    case "forbidden":
+      return "Admin access required.";
+    case "unauthorized":
+      return "Sign in again to continue.";
+    default:
+      return code ?? `Update failed (${status})`;
+  }
+}
+
+/** Admin edit: sync auth.users + kruispad.profiles (name, email, role, active). */
+export async function updateUser(input: {
+  userId: string;
+  fullName: string;
+  email: string;
+  role: Profile["role"];
+  isActive: boolean;
+}): Promise<UpdateUserResult> {
+  const token = await adminBearerToken();
+  const res = await fetch(API.updateUser, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(input),
+  });
+  const body = (await res.json().catch(() => ({}))) as UpdateUserResult & {
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(mapUpdateUserError(body.error, res.status));
+  }
+  return body;
+}
+
 export async function createRequest(input: PaymentRequestInput): Promise<PaymentRequest> {
   const { data, error } = await supabase.rpc("create_payment_request", {
     p_date_requested: input.date_requested,

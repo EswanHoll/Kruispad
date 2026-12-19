@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/auth/useAuth";
 import {
@@ -7,15 +15,30 @@ import {
   listPendingRegistrations,
   listProfiles,
   removeUser,
-  setUserRole,
+  updateUser,
 } from "@/lib/api";
 import { formatSast } from "@/lib/format";
-import { ROLE_LABELS, type AppRole, type Profile, type RegistrationRequest } from "@/lib/types";
+import {
+  ROLE_LABELS,
+  isExclusiveRole,
+  type AppRole,
+  type Profile,
+  type RegistrationRequest,
+} from "@/lib/types";
 
 const ROLES = Object.keys(ROLE_LABELS) as AppRole[];
 
+type EditDraft = {
+  fullName: string;
+  email: string;
+  role: AppRole;
+  isActive: boolean;
+};
+
 export function UsersPage() {
   const { profile: me } = useAuth();
+  const editTitleId = useId();
+  const editNameRef = useRef<HTMLInputElement | null>(null);
   const [rows, setRows] = useState<Profile[]>([]);
   const [pending, setPending] = useState<RegistrationRequest[]>([]);
   const [approveRoles, setApproveRoles] = useState<Record<string, AppRole>>({});
@@ -25,8 +48,12 @@ export function UsersPage() {
   const [busy, setBusy] = useState(false);
   const [decisionBusy, setDecisionBusy] = useState<string | null>(null);
   const [removeBusy, setRemoveBusy] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Profile | null>(null);
+  const [editDraft, setEditDraft] = useState<EditDraft | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
 
   const activeAdminCount = rows.filter((r) => r.role === "admin" && r.is_active).length;
+  const editOpen = Boolean(editing && editDraft);
 
   const reload = useCallback(async () => {
     const [profiles, registrations] = await Promise.all([
@@ -48,18 +75,74 @@ export function UsersPage() {
     void reload().catch((e: unknown) => toast.error(e instanceof Error ? e.message : "Failed"));
   }, [reload]);
 
-  async function onRoleChange(userId: string, next: AppRole) {
+  useEffect(() => {
+    if (!editOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      editNameRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [editOpen]);
+
+  useEffect(() => {
+    if (!editOpen) return;
+    function onKeyDown(ev: KeyboardEvent) {
+      if (ev.key !== "Escape") return;
+      if (editBusy) return;
+      ev.preventDefault();
+      setEditing(null);
+      setEditDraft(null);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editOpen, editBusy]);
+
+  function openEdit(row: Profile) {
+    setEditing(row);
+    setEditDraft({
+      fullName: row.full_name,
+      email: row.email,
+      role: row.role,
+      isActive: row.is_active,
+    });
+  }
+
+  function closeEdit() {
+    if (editBusy) return;
+    setEditing(null);
+    setEditDraft(null);
+  }
+
+  async function onSaveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editing || !editDraft) return;
+    setEditBusy(true);
     try {
-      const updated = await setUserRole(userId, next);
-      setRows((prev) => prev.map((p) => (p.id === userId ? updated : p)));
+      const previousRole = editing.role;
+      const result = await updateUser({
+        userId: editing.id,
+        fullName: editDraft.fullName.trim(),
+        email: editDraft.email.trim(),
+        role: editDraft.role,
+        isActive: editDraft.isActive,
+      });
+      setRows((prev) => prev.map((p) => (p.id === result.profile.id ? result.profile : p)));
+      // Demotion only happens when assigning an active exclusive role that changed.
+      const mayHaveDemoted =
+        editDraft.isActive &&
+        isExclusiveRole(editDraft.role) &&
+        previousRole !== editDraft.role;
       toast.success(
-        next === "approver_1" || next === "approver_2" || next === "finance"
-          ? "Role updated (previous exclusive holder demoted to Requestor)"
-          : "Role updated",
+        mayHaveDemoted
+          ? "User updated. Previous exclusive holder (if any) demoted to Requestor."
+          : "User updated",
       );
+      setEditing(null);
+      setEditDraft(null);
       await reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setEditBusy(false);
     }
   }
 
@@ -155,6 +238,113 @@ export function UsersPage() {
     }
   }
 
+  const editModal =
+    editing && editDraft
+      ? createPortal(
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={(ev) => {
+              if (ev.target === ev.currentTarget) closeEdit();
+            }}
+          >
+            <div
+              className="modal-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={editTitleId}
+            >
+              <h2 id={editTitleId} style={{ marginTop: 0, fontSize: "1.1rem" }}>
+                Edit User
+              </h2>
+              <p className="modal-lead">
+                Update name, email, role, and status. Email changes sync with sign-in without
+                sending a confirmation email.
+              </p>
+              <form onSubmit={(ev) => void onSaveEdit(ev)}>
+                <div className="field">
+                  <label htmlFor="edit-full-name">Full Name</label>
+                  <input
+                    id="edit-full-name"
+                    ref={editNameRef}
+                    required
+                    value={editDraft.fullName}
+                    onChange={(e) =>
+                      setEditDraft((prev) =>
+                        prev ? { ...prev, fullName: e.target.value } : prev,
+                      )
+                    }
+                    disabled={editBusy}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="edit-email">Email</label>
+                  <input
+                    id="edit-email"
+                    type="email"
+                    required
+                    value={editDraft.email}
+                    onChange={(e) =>
+                      setEditDraft((prev) => (prev ? { ...prev, email: e.target.value } : prev))
+                    }
+                    disabled={editBusy}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="edit-role">Role</label>
+                  <select
+                    id="edit-role"
+                    value={editDraft.role}
+                    onChange={(e) =>
+                      setEditDraft((prev) =>
+                        prev ? { ...prev, role: e.target.value as AppRole } : prev,
+                      )
+                    }
+                    disabled={editBusy}
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABELS[r]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field field-checkbox">
+                  <label htmlFor="edit-active">
+                    <input
+                      id="edit-active"
+                      type="checkbox"
+                      checked={editDraft.isActive}
+                      onChange={(e) =>
+                        setEditDraft((prev) =>
+                          prev ? { ...prev, isActive: e.target.checked } : prev,
+                        )
+                      }
+                      disabled={editBusy}
+                    />
+                    <span>Active</span>
+                  </label>
+                </div>
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={editBusy}
+                    onClick={closeEdit}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={editBusy}>
+                    {editBusy ? "Saving…" : "Save Changes"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )
+      : null;
+
   return (
     <div className="rise">
       <h1 style={{ marginTop: 0 }}>Users</h1>
@@ -168,7 +358,7 @@ export function UsersPage() {
       </p>
 
       <section className="panel" style={{ marginBottom: 16 }}>
-        <h2 style={{ marginTop: 0, fontSize: "1.05rem" }}>Pending registrations</h2>
+        <h2 style={{ marginTop: 0, fontSize: "1.05rem" }}>Pending Registrations</h2>
         {pending.length === 0 ? (
           <p style={{ marginBottom: 0, color: "var(--kp-ink)" }}>No pending access requests.</p>
         ) : (
@@ -213,7 +403,7 @@ export function UsersPage() {
                       </select>
                     </td>
                     <td>
-                      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                      <div className="row-actions">
                         <button
                           type="button"
                           className="btn btn-primary"
@@ -253,7 +443,7 @@ export function UsersPage() {
           />
         </div>
         <div className="field">
-          <label htmlFor="invite-name">Full name</label>
+          <label htmlFor="invite-name">Full Name</label>
           <input
             id="invite-name"
             value={fullName}
@@ -275,7 +465,7 @@ export function UsersPage() {
           </select>
         </div>
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          {busy ? "Sending invite…" : "Send invite"}
+          {busy ? "Sending invite…" : "Send Invite"}
         </button>
       </form>
 
@@ -299,29 +489,26 @@ export function UsersPage() {
                   <td>{row.full_name}</td>
                   <td>{row.email}</td>
                   <td>{row.is_active ? "Active" : "Inactive"}</td>
+                  <td>{ROLE_LABELS[row.role]}</td>
                   <td>
-                    <select
-                      value={row.role}
-                      disabled={!row.is_active}
-                      onChange={(e) => void onRoleChange(row.id, e.target.value as AppRole)}
-                    >
-                      {ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {ROLE_LABELS[r]}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={!gate.ok || removing}
-                      title={gate.ok ? "Delete or deactivate this user" : gate.reason}
-                      onClick={() => void onRemove(row)}
-                    >
-                      {removing ? "…" : "Remove"}
-                    </button>
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => openEdit(row)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={!gate.ok || removing}
+                        title={gate.ok ? "Delete or deactivate this user" : gate.reason}
+                        onClick={() => void onRemove(row)}
+                      >
+                        {removing ? "…" : "Remove"}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -329,6 +516,8 @@ export function UsersPage() {
           </tbody>
         </table>
       </div>
+
+      {editModal}
     </div>
   );
 }

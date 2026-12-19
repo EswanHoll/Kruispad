@@ -80,7 +80,8 @@ describe("deactivated admin rejected on admin endpoints", () => {
 
     const registrations = await import("../api/admin/registrations");
     const removeUser = await import("../api/admin/remove-user");
-    return { registrations, removeUser };
+    const updateUser = await import("../api/admin/update-user");
+    return { registrations, removeUser, updateUser };
   }
 
   function mockRes() {
@@ -121,6 +122,27 @@ describe("deactivated admin rejected on admin endpoints", () => {
         method: "POST",
         headers: { authorization: "Bearer fake-jwt" },
         body: { userId: "someone" },
+      } as never,
+      res as never,
+    );
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toEqual({ error: "forbidden" });
+  });
+
+  it("POST /api/admin/update-user → 403 for deactivated admin", async () => {
+    const { updateUser } = await loadHandlersWithDeactivatedAdmin();
+    const res = mockRes();
+    await updateUser.default(
+      {
+        method: "POST",
+        headers: { authorization: "Bearer fake-jwt" },
+        body: {
+          userId: "someone",
+          fullName: "Someone",
+          email: "someone@example.com",
+          role: "requestor",
+          isActive: true,
+        },
       } as never,
       res as never,
     );
