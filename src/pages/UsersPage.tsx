@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/auth/useAuth";
 import {
@@ -10,7 +18,13 @@ import {
   updateUser,
 } from "@/lib/api";
 import { formatSast } from "@/lib/format";
-import { ROLE_LABELS, type AppRole, type Profile, type RegistrationRequest } from "@/lib/types";
+import {
+  ROLE_LABELS,
+  isExclusiveRole,
+  type AppRole,
+  type Profile,
+  type RegistrationRequest,
+} from "@/lib/types";
 
 const ROLES = Object.keys(ROLE_LABELS) as AppRole[];
 
@@ -24,6 +38,7 @@ type EditDraft = {
 export function UsersPage() {
   const { profile: me } = useAuth();
   const editTitleId = useId();
+  const editNameRef = useRef<HTMLInputElement | null>(null);
   const [rows, setRows] = useState<Profile[]>([]);
   const [pending, setPending] = useState<RegistrationRequest[]>([]);
   const [approveRoles, setApproveRoles] = useState<Record<string, AppRole>>({});
@@ -38,6 +53,7 @@ export function UsersPage() {
   const [editBusy, setEditBusy] = useState(false);
 
   const activeAdminCount = rows.filter((r) => r.role === "admin" && r.is_active).length;
+  const editOpen = Boolean(editing && editDraft);
 
   const reload = useCallback(async () => {
     const [profiles, registrations] = await Promise.all([
@@ -58,6 +74,27 @@ export function UsersPage() {
   useEffect(() => {
     void reload().catch((e: unknown) => toast.error(e instanceof Error ? e.message : "Failed"));
   }, [reload]);
+
+  useEffect(() => {
+    if (!editOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      editNameRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [editOpen]);
+
+  useEffect(() => {
+    if (!editOpen) return;
+    function onKeyDown(ev: KeyboardEvent) {
+      if (ev.key !== "Escape") return;
+      if (editBusy) return;
+      ev.preventDefault();
+      setEditing(null);
+      setEditDraft(null);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editOpen, editBusy]);
 
   function openEdit(row: Profile) {
     setEditing(row);
@@ -80,6 +117,7 @@ export function UsersPage() {
     if (!editing || !editDraft) return;
     setEditBusy(true);
     try {
+      const previousRole = editing.role;
       const result = await updateUser({
         userId: editing.id,
         fullName: editDraft.fullName.trim(),
@@ -88,10 +126,13 @@ export function UsersPage() {
         isActive: editDraft.isActive,
       });
       setRows((prev) => prev.map((p) => (p.id === result.profile.id ? result.profile : p)));
+      // Demotion only happens when assigning an active exclusive role that changed.
+      const mayHaveDemoted =
+        editDraft.isActive &&
+        isExclusiveRole(editDraft.role) &&
+        previousRole !== editDraft.role;
       toast.success(
-        editDraft.role === "approver_1" ||
-          editDraft.role === "approver_2" ||
-          editDraft.role === "finance"
+        mayHaveDemoted
           ? "User updated. Previous exclusive holder (if any) demoted to Requestor."
           : "User updated",
       );
@@ -196,6 +237,113 @@ export function UsersPage() {
       setRemoveBusy(null);
     }
   }
+
+  const editModal =
+    editing && editDraft
+      ? createPortal(
+          <div
+            className="modal-backdrop"
+            role="presentation"
+            onClick={(ev) => {
+              if (ev.target === ev.currentTarget) closeEdit();
+            }}
+          >
+            <div
+              className="modal-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={editTitleId}
+            >
+              <h2 id={editTitleId} style={{ marginTop: 0, fontSize: "1.1rem" }}>
+                Edit User
+              </h2>
+              <p className="modal-lead">
+                Update name, email, role, and status. Email changes sync with sign-in without
+                sending a confirmation email.
+              </p>
+              <form onSubmit={(ev) => void onSaveEdit(ev)}>
+                <div className="field">
+                  <label htmlFor="edit-full-name">Full Name</label>
+                  <input
+                    id="edit-full-name"
+                    ref={editNameRef}
+                    required
+                    value={editDraft.fullName}
+                    onChange={(e) =>
+                      setEditDraft((prev) =>
+                        prev ? { ...prev, fullName: e.target.value } : prev,
+                      )
+                    }
+                    disabled={editBusy}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="edit-email">Email</label>
+                  <input
+                    id="edit-email"
+                    type="email"
+                    required
+                    value={editDraft.email}
+                    onChange={(e) =>
+                      setEditDraft((prev) => (prev ? { ...prev, email: e.target.value } : prev))
+                    }
+                    disabled={editBusy}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="edit-role">Role</label>
+                  <select
+                    id="edit-role"
+                    value={editDraft.role}
+                    onChange={(e) =>
+                      setEditDraft((prev) =>
+                        prev ? { ...prev, role: e.target.value as AppRole } : prev,
+                      )
+                    }
+                    disabled={editBusy}
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABELS[r]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field field-checkbox">
+                  <label htmlFor="edit-active">
+                    <input
+                      id="edit-active"
+                      type="checkbox"
+                      checked={editDraft.isActive}
+                      onChange={(e) =>
+                        setEditDraft((prev) =>
+                          prev ? { ...prev, isActive: e.target.checked } : prev,
+                        )
+                      }
+                      disabled={editBusy}
+                    />
+                    <span>Active</span>
+                  </label>
+                </div>
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={editBusy}
+                    onClick={closeEdit}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={editBusy}>
+                    {editBusy ? "Saving…" : "Save Changes"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )
+      : null;
 
   return (
     <div className="rise">
@@ -369,105 +517,7 @@ export function UsersPage() {
         </table>
       </div>
 
-      {editing && editDraft ? (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onClick={(ev) => {
-            if (ev.target === ev.currentTarget) closeEdit();
-          }}
-        >
-          <div
-            className="modal-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={editTitleId}
-          >
-            <h2 id={editTitleId} style={{ marginTop: 0, fontSize: "1.1rem" }}>
-              Edit User
-            </h2>
-            <p className="modal-lead">
-              Update name, email, role, and status. Email changes sync with sign-in without sending
-              a confirmation email.
-            </p>
-            <form onSubmit={(ev) => void onSaveEdit(ev)}>
-              <div className="field">
-                <label htmlFor="edit-full-name">Full Name</label>
-                <input
-                  id="edit-full-name"
-                  required
-                  value={editDraft.fullName}
-                  onChange={(e) =>
-                    setEditDraft((prev) => (prev ? { ...prev, fullName: e.target.value } : prev))
-                  }
-                  disabled={editBusy}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="edit-email">Email</label>
-                <input
-                  id="edit-email"
-                  type="email"
-                  required
-                  value={editDraft.email}
-                  onChange={(e) =>
-                    setEditDraft((prev) => (prev ? { ...prev, email: e.target.value } : prev))
-                  }
-                  disabled={editBusy}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="edit-role">Role</label>
-                <select
-                  id="edit-role"
-                  value={editDraft.role}
-                  onChange={(e) =>
-                    setEditDraft((prev) =>
-                      prev ? { ...prev, role: e.target.value as AppRole } : prev,
-                    )
-                  }
-                  disabled={editBusy}
-                >
-                  {ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {ROLE_LABELS[r]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field field-checkbox">
-                <label htmlFor="edit-active">
-                  <input
-                    id="edit-active"
-                    type="checkbox"
-                    checked={editDraft.isActive}
-                    onChange={(e) =>
-                      setEditDraft((prev) =>
-                        prev ? { ...prev, isActive: e.target.checked } : prev,
-                      )
-                    }
-                    disabled={editBusy}
-                  />
-                  <span>Active</span>
-                </label>
-              </div>
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={editBusy}
-                  onClick={closeEdit}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={editBusy}>
-                  {editBusy ? "Saving…" : "Save Changes"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
+      {editModal}
     </div>
   );
 }

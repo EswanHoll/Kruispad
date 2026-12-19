@@ -752,22 +752,25 @@ select {
   inset: 0;
   z-index: 80;
   display: flex;
-  align-items: flex-start;
+  /* safe center keeps the top reachable when the panel is taller than the viewport */
+  align-items: safe center;
   justify-content: center;
-  padding: 1.25rem 0.85rem;
+  padding: 1rem 0.85rem;
   overflow-y: auto;
   background: rgba(15, 27, 45, 0.48);
 }
 
 .modal-panel {
   width: min(28rem, 100%);
-  margin: 2rem auto;
+  margin: auto;
   background: #ffffff;
   border-radius: 1rem;
   padding: 1.25rem 1.25rem 1.1rem;
   box-shadow: 0 18px 40px rgba(15, 27, 45, 0.22);
   max-width: 100%;
   min-width: 0;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
 }
 
 .modal-lead {
