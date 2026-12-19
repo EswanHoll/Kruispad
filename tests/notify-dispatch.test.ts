@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   assertJwtNotifyActor,
+  buildDeclinedByLine,
   claimSucceeded,
+  declineActionRoleLabel,
   declineReasonFallbackFromRequest,
+  declinerDisplayName,
   deriveNotifyDispatch,
   NOTIFY_ACTOR_WINDOW_MS,
+  resolveDeclineRoleLabel,
   trimDeclineReason,
   type AuditEventForNotify,
 } from "../api/notifyLogic";
@@ -70,10 +74,10 @@ describe("deriveNotifyDispatch", () => {
   });
 
   it.each([
-    "approver_1_decline",
-    "approver_2_decline",
-    "finance_decline",
-  ] as const)("includes trimmed decline reason for %s", (action) => {
+    ["approver_1_decline", "Approver 1"],
+    ["approver_2_decline", "Approver 2"],
+    ["finance_decline", "Finance"],
+  ] as const)("includes trimmed decline reason and role label for %s", (action, label) => {
     const plan = deriveNotifyDispatch(
       baseEvent({
         action,
@@ -84,6 +88,7 @@ describe("deriveNotifyDispatch", () => {
     );
     expect(plan.kind).toBe("declined");
     expect(plan.requestor?.reason).toBe("Missing quote");
+    expect(plan.requestor?.declineRoleLabel).toBe(label);
   });
 
   it.each([
@@ -124,6 +129,50 @@ describe("trimDeclineReason / declineReasonFallbackFromRequest", () => {
     expect(declineReasonFallbackFromRequest("approver_2_decline", request)).toBe("A2");
     expect(declineReasonFallbackFromRequest("finance_decline", request)).toBe("Fin");
     expect(declineReasonFallbackFromRequest("submit", request)).toBeNull();
+  });
+});
+
+describe("declined-by helpers (CT-26)", () => {
+  it("maps decline actions to friendly role labels", () => {
+    expect(declineActionRoleLabel("approver_1_decline")).toBe("Approver 1");
+    expect(declineActionRoleLabel("approver_2_decline")).toBe("Approver 2");
+    expect(declineActionRoleLabel("finance_decline")).toBe("Finance");
+    expect(declineActionRoleLabel("submit")).toBeNull();
+  });
+
+  it("labels Admin when the actor profile role is admin", () => {
+    expect(resolveDeclineRoleLabel("approver_1_decline", "admin")).toBe("Admin");
+    expect(resolveDeclineRoleLabel("finance_decline", "finance")).toBe("Finance");
+    expect(resolveDeclineRoleLabel("approver_2_decline", null)).toBe("Approver 2");
+  });
+
+  it("prefers name then email for display", () => {
+    expect(declinerDisplayName({ full_name: "  Pat  ", email: "p@x.com" })).toBe("Pat");
+    expect(declinerDisplayName({ full_name: "   ", email: "p@x.com" })).toBe("p@x.com");
+    expect(declinerDisplayName({ full_name: "", email: "  " })).toBeNull();
+    expect(declinerDisplayName(null)).toBeNull();
+  });
+
+  it("builds or omits the Declined by line cleanly", () => {
+    expect(
+      buildDeclinedByLine("approver_1_decline", "actor-1", {
+        full_name: "Jane",
+        email: "j@x.com",
+        role: "approver_1",
+      }),
+    ).toBe("Declined by: Approver 1 (Jane)");
+    expect(
+      buildDeclinedByLine("approver_1_decline", "actor-1", {
+        full_name: "",
+        email: "j@x.com",
+        role: "admin",
+      }),
+    ).toBe("Declined by: Admin (j@x.com)");
+    expect(buildDeclinedByLine("approver_1_decline", null, { full_name: "Jane" })).toBeNull();
+    expect(buildDeclinedByLine("approver_1_decline", "actor-1", null)).toBeNull();
+    expect(
+      buildDeclinedByLine("approver_1_decline", "actor-1", { full_name: " ", email: "" }),
+    ).toBeNull();
   });
 });
 

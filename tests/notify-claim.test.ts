@@ -6,7 +6,7 @@ import { validateNotifyDeliveryConfig } from "../api/notifyLogic";
 type AuditRow = {
   id: string;
   request_id: string;
-  actor_id: string;
+  actor_id: string | null;
   action: string;
   from_status: string | null;
   to_status: string | null;
@@ -20,6 +20,14 @@ function makeFakeSupabase(opts: {
   audit: AuditRow | AuditRow[];
   requestorId?: string;
   requestExtras?: Record<string, string | null>;
+  /** Extra profile rows (e.g. decline actor). Merged after the defaults. */
+  extraProfiles?: {
+    id: string;
+    email: string;
+    full_name: string;
+    role: string;
+    is_active?: boolean;
+  }[];
 }) {
   const audits = (Array.isArray(opts.audit) ? opts.audit : [opts.audit]).map((a) => ({
     ...a,
@@ -53,6 +61,10 @@ function makeFakeSupabase(opts: {
       role: "admin",
       is_active: true,
     },
+    ...(opts.extraProfiles ?? []).map((p) => ({
+      is_active: true,
+      ...p,
+    })),
   ];
 
   function from(table: string) {
@@ -378,6 +390,208 @@ describe("runNotify declined email includes reason (CT-25)", () => {
     expect(result).toEqual({ ok: true, emailed: 1 });
     expect(sent[0]!.text).toContain("Reason: Quote expired");
     expect(sent[0]!.html).toContain("<strong>Reason:</strong> Quote expired");
+  });
+});
+
+describe("runNotify declined email includes Declined by (CT-26)", () => {
+  const requestId = "22222222-2222-2222-2222-222222222222";
+  const actorId = "33333333-3333-3333-3333-333333333333";
+  const TS = "2026-12-13T15:30:00.000Z";
+
+  function declineAudit(
+    action: "approver_1_decline" | "approver_2_decline" | "finance_decline",
+    reason: string | null = "Missing quote",
+    over: Partial<AuditRow> = {},
+  ): AuditRow {
+    return {
+      id: "11111111-1111-1111-1111-111111111111",
+      request_id: requestId,
+      actor_id: actorId,
+      action,
+      from_status: action === "finance_decline" ? "fully_approved" : "submitted",
+      to_status: "drafted",
+      reason,
+      created_at: TS,
+      notified_at: null,
+      ...over,
+    };
+  }
+
+  const roleCases = [
+    { action: "approver_1_decline" as const, role: "approver_1", label: "Approver 1" },
+    { action: "approver_2_decline" as const, role: "approver_2", label: "Approver 2" },
+    { action: "finance_decline" as const, role: "finance", label: "Finance" },
+  ];
+
+  it.each(roleCases)(
+    "renders plain + HTML Declined by for $action with name",
+    async ({ action, role, label }) => {
+      const { client } = makeFakeSupabase({
+        requestId,
+        audit: declineAudit(action),
+        extraProfiles: [
+          {
+            id: actorId,
+            email: "decliner@example.com",
+            full_name: "Jane Decliner",
+            role,
+          },
+        ],
+      });
+      const sent: { text: string; html: string }[] = [];
+      const result = await runNotify({
+        supabase: client,
+        requestId,
+        auth: { mode: "secret" },
+        delivery: { from: "noreply@example.com", sendgridKey: "sg-key" },
+        sendMail: async (msg) => {
+          sent.push({ text: msg.text, html: msg.html });
+        },
+      });
+      expect(result).toEqual({ ok: true, emailed: 1 });
+      expect(sent[0]!.text).toContain(`Declined by: ${label} (Jane Decliner)`);
+      expect(sent[0]!.html).toContain(
+        `<strong>Declined by:</strong> ${label} (Jane Decliner)`,
+      );
+      // Declined by before Reason
+      const textBy = sent[0]!.text.indexOf("Declined by:");
+      const textReason = sent[0]!.text.indexOf("Reason:");
+      expect(textBy).toBeGreaterThan(-1);
+      expect(textReason).toBeGreaterThan(textBy);
+      const htmlBy = sent[0]!.html.indexOf("<strong>Declined by:</strong>");
+      const htmlReason = sent[0]!.html.indexOf("<strong>Reason:</strong>");
+      expect(htmlBy).toBeGreaterThan(-1);
+      expect(htmlReason).toBeGreaterThan(htmlBy);
+    },
+  );
+
+  it("falls back to email when full_name is blank/whitespace", async () => {
+    const { client } = makeFakeSupabase({
+      requestId,
+      audit: declineAudit("approver_1_decline"),
+      extraProfiles: [
+        {
+          id: actorId,
+          email: "blank-name@example.com",
+          full_name: "   ",
+          role: "approver_1",
+        },
+      ],
+    });
+    const sent: { text: string; html: string }[] = [];
+    await runNotify({
+      supabase: client,
+      requestId,
+      auth: { mode: "secret" },
+      delivery: { from: "noreply@example.com", sendgridKey: "sg-key" },
+      sendMail: async (msg) => {
+        sent.push({ text: msg.text, html: msg.html });
+      },
+    });
+    expect(sent[0]!.text).toContain("Declined by: Approver 1 (blank-name@example.com)");
+    expect(sent[0]!.html).toContain(
+      "<strong>Declined by:</strong> Approver 1 (blank-name@example.com)",
+    );
+  });
+
+  it("HTML-escapes a malicious decliner name", async () => {
+    const evil = `<script>alert(1)</script> & "x"`;
+    const { client } = makeFakeSupabase({
+      requestId,
+      audit: declineAudit("approver_2_decline"),
+      extraProfiles: [
+        {
+          id: actorId,
+          email: "evil@example.com",
+          full_name: evil,
+          role: "approver_2",
+        },
+      ],
+    });
+    const sent: { text: string; html: string }[] = [];
+    await runNotify({
+      supabase: client,
+      requestId,
+      auth: { mode: "secret" },
+      delivery: { from: "noreply@example.com", sendgridKey: "sg-key" },
+      sendMail: async (msg) => {
+        sent.push({ text: msg.text, html: msg.html });
+      },
+    });
+    expect(sent[0]!.text).toContain(`Declined by: Approver 2 (${evil})`);
+    expect(sent[0]!.html).toContain(
+      `<strong>Declined by:</strong> Approver 2 (${escapeHtml(evil)})`,
+    );
+    expect(sent[0]!.html).not.toContain("<script>");
+    expect(sent[0]!.html).toContain("&amp;");
+    expect(sent[0]!.html).toContain("&quot;");
+  });
+
+  it("omits Declined by when actor_id is null", async () => {
+    const { client } = makeFakeSupabase({
+      requestId,
+      audit: declineAudit("finance_decline", "No budget", { actor_id: null }),
+    });
+    const sent: { text: string; html: string }[] = [];
+    await runNotify({
+      supabase: client,
+      requestId,
+      auth: { mode: "secret" },
+      delivery: { from: "noreply@example.com", sendgridKey: "sg-key" },
+      sendMail: async (msg) => {
+        sent.push({ text: msg.text, html: msg.html });
+      },
+    });
+    expect(sent[0]!.text).not.toMatch(/Declined by:/);
+    expect(sent[0]!.html).not.toContain("<strong>Declined by:</strong>");
+    expect(sent[0]!.text).toContain("Reason: No budget");
+  });
+
+  it("omits Declined by when actor profile cannot be resolved", async () => {
+    const { client } = makeFakeSupabase({
+      requestId,
+      audit: declineAudit("approver_1_decline"),
+      // no extraProfiles → actorId missing from profiles
+    });
+    const sent: { text: string; html: string }[] = [];
+    await runNotify({
+      supabase: client,
+      requestId,
+      auth: { mode: "secret" },
+      delivery: { from: "noreply@example.com", sendgridKey: "sg-key" },
+      sendMail: async (msg) => {
+        sent.push({ text: msg.text, html: msg.html });
+      },
+    });
+    expect(sent[0]!.text).not.toMatch(/Declined by:/);
+    expect(sent[0]!.html).not.toContain("<strong>Declined by:</strong>");
+  });
+
+  it("labels Admin when the actor profile role is admin", async () => {
+    const { client } = makeFakeSupabase({
+      requestId,
+      audit: declineAudit("approver_1_decline"),
+      extraProfiles: [
+        {
+          id: actorId,
+          email: "boss@example.com",
+          full_name: "Pat Admin",
+          role: "admin",
+        },
+      ],
+    });
+    const sent: { text: string; html: string }[] = [];
+    await runNotify({
+      supabase: client,
+      requestId,
+      auth: { mode: "secret" },
+      delivery: { from: "noreply@example.com", sendgridKey: "sg-key" },
+      sendMail: async (msg) => {
+        sent.push({ text: msg.text, html: msg.html });
+      },
+    });
+    expect(sent[0]!.text).toContain("Declined by: Admin (Pat Admin)");
+    expect(sent[0]!.html).toContain("<strong>Declined by:</strong> Admin (Pat Admin)");
   });
 });
 

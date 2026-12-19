@@ -140,3 +140,11 @@ export function buildHtmlEmail(opts: {
 export function buildDeclineReasonHtml(reason: string): string {
   return `<p style="margin:0 0 12px;"><strong>Reason:</strong> ${escapeHtml(reason)}</p>`;
 }
+
+/**
+ * HTML block for who declined (role + display name already resolved by caller).
+ * Both parts are HTML-escaped.
+ */
+export function buildDeclineByHtml(roleLabel: string, displayName: string): string {
+  return `<p style="margin:0 0 12px;"><strong>Declined by:</strong> ${escapeHtml(roleLabel)} (${escapeHtml(displayName)})</p>`;
+}

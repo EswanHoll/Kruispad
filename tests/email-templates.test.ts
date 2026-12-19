@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   attachmentDisplayName,
+  buildDeclineByHtml,
   buildDeclineReasonHtml,
   buildHtmlEmail,
   buildHtmlSummary,
@@ -145,5 +146,25 @@ describe("buildPlainSummary / buildHtmlSummary", () => {
       buttons: [{ label: "Sign in", url: "https://example.com/login" }],
     });
     expect(email).toContain(block);
+  });
+
+  it("escapes Declined by role and name (CT-26)", () => {
+    const name = `Pat <script>x</script> & "y"`;
+    const block = buildDeclineByHtml("Approver 1", name);
+    expect(block).toBe(
+      `<p style="margin:0 0 12px;"><strong>Declined by:</strong> Approver 1 (${escapeHtml(name)})</p>`,
+    );
+    expect(block).not.toContain("<script>");
+    const withReason = [block, buildDeclineReasonHtml("Missing quote")].join("\n  ");
+    const email = buildHtmlEmail({
+      title: "Declined",
+      intro: "Your request was declined.",
+      afterIntroHtml: withReason,
+      summaryHtml: "<div>summary</div>",
+      buttons: [{ label: "Sign in", url: "https://example.com/login" }],
+    });
+    expect(email.indexOf("<strong>Declined by:</strong>")).toBeLessThan(
+      email.indexOf("<strong>Reason:</strong>"),
+    );
   });
 });

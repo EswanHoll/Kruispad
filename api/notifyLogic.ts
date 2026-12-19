@@ -48,6 +48,11 @@ export type OutboundMailPlan = {
     loginCta?: boolean;
     /** Trimmed non-empty decline reason for declined emails. */
     reason?: string;
+    /**
+     * Friendly role label for the Declined-by line (e.g. Approver 1).
+     * Display name is resolved in notify.ts from the audit actor's profile.
+     */
+    declineRoleLabel?: string;
   };
   /** Plain notification to all admins (no Action Links). */
   admins?: {
@@ -61,6 +66,61 @@ export function trimDeclineReason(reason: string | null | undefined): string | n
   if (typeof reason !== "string") return null;
   const trimmed = reason.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+/** Friendly role label from a decline audit action (ignores actor profile). */
+export function declineActionRoleLabel(action: string): string | null {
+  if (action === "approver_1_decline") return "Approver 1";
+  if (action === "approver_2_decline") return "Approver 2";
+  if (action === "finance_decline") return "Finance";
+  return null;
+}
+
+/**
+ * Role shown on the Declined-by line.
+ * Admin actors who decline another role's step are labelled Admin.
+ */
+export function resolveDeclineRoleLabel(
+  action: string,
+  actorProfileRole: string | null | undefined,
+): string | null {
+  if (actorProfileRole === "admin") return "Admin";
+  return declineActionRoleLabel(action);
+}
+
+/** Prefer trimmed full name; fall back to email; null when neither is usable. */
+export function declinerDisplayName(
+  profile: { full_name?: string | null; email?: string | null } | null | undefined,
+): string | null {
+  if (!profile) return null;
+  const name = typeof profile.full_name === "string" ? profile.full_name.trim() : "";
+  if (name.length > 0) return name;
+  const email = typeof profile.email === "string" ? profile.email.trim() : "";
+  return email.length > 0 ? email : null;
+}
+
+/**
+ * Build the Declined-by line body, or null when the actor cannot be shown cleanly.
+ * Callers prepend nothing — the returned string is already `Declined by: Role (Name)`.
+ */
+export function buildDeclinedByLine(
+  action: string,
+  actorId: string | null | undefined,
+  profile:
+    | {
+        full_name?: string | null;
+        email?: string | null;
+        role?: string | null;
+      }
+    | null
+    | undefined,
+): string | null {
+  if (!actorId) return null;
+  const displayName = declinerDisplayName(profile);
+  if (!displayName) return null;
+  const roleLabel = resolveDeclineRoleLabel(action, profile?.role);
+  if (!roleLabel) return null;
+  return `Declined by: ${roleLabel} (${displayName})`;
 }
 
 /** Fallback when `audit_events.reason` is empty but the request row still holds it. */
@@ -150,6 +210,7 @@ export function deriveNotifyDispatch(event: AuditEventForNotify): OutboundMailPl
     action === "finance_decline"
   ) {
     const reason = trimDeclineReason(event.reason);
+    const declineRoleLabel = declineActionRoleLabel(action);
     return {
       kind: "declined",
       actionRecipients: [],
@@ -159,6 +220,7 @@ export function deriveNotifyDispatch(event: AuditEventForNotify): OutboundMailPl
           "Your request was declined and returned to Drafted. Sign in with your password or Google to revise.",
         loginCta: true,
         ...(reason ? { reason } : {}),
+        ...(declineRoleLabel ? { declineRoleLabel } : {}),
       },
     };
   }
