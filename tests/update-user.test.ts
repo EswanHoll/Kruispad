@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   friendlyUpdateUserError,
   isDuplicateEmailError,
+  isMissingAdminActionsTable,
   parseUpdateUserBody,
   updateUserDetails,
   type UpdateUserDeps,
@@ -92,6 +93,25 @@ describe("update-user helpers", () => {
     expect(friendlyUpdateUserError("email_already_in_use", 409)).toMatch(/already in use/i);
     expect(friendlyUpdateUserError("full_name_required", 400)).toMatch(/Full name is required/i);
   });
+
+  it("missing-table guard accepts only 42P01 or 'does not exist' (never CHECK noise)", () => {
+    expect(isMissingAdminActionsTable({ code: "42P01", message: "relation does not exist" })).toBe(
+      true,
+    );
+    expect(
+      isMissingAdminActionsTable({
+        code: null,
+        message: 'relation "kruispad.admin_actions" does not exist',
+      }),
+    ).toBe(true);
+    expect(
+      isMissingAdminActionsTable({
+        code: "23514",
+        message:
+          'new row for relation "kruispad.admin_actions" violates check constraint "admin_actions_action_check"',
+      }),
+    ).toBe(false);
+  });
 });
 
 function buildUpdateDeps(opts: {
@@ -107,14 +127,17 @@ function buildUpdateDeps(opts: {
   } | null;
   otherActiveAdmins?: number;
   exclusiveHolders?: Array<{ id: string; email: string; role: string }>;
+  emailCollisionId?: string | null;
   authError?: { message: string } | null;
   profileUpdateError?: { message: string } | null;
+  adminActionError?: { code?: string; message: string } | null;
 }): {
   deps: UpdateUserDeps;
   spies: {
     updateUserById: ReturnType<typeof vi.fn>;
     profileUpdate: ReturnType<typeof vi.fn>;
     adminActionInsert: ReturnType<typeof vi.fn>;
+    emailLookup: ReturnType<typeof vi.fn>;
   };
 } {
   const updateUserById = vi.fn().mockResolvedValue({
@@ -122,7 +145,10 @@ function buildUpdateDeps(opts: {
     error: opts.authError ?? null,
   });
   const profileUpdate = vi.fn();
-  const adminActionInsert = vi.fn().mockResolvedValue({ error: null });
+  const adminActionInsert = vi.fn().mockResolvedValue({
+    error: opts.adminActionError ?? null,
+  });
+  const emailLookup = vi.fn();
 
   const from = vi.fn((table: string) => {
     if (table === "profiles") {
@@ -140,34 +166,60 @@ function buildUpdateDeps(opts: {
               }),
             };
           }
+          // Branch by chain: .eq().maybeSingle() (load by id) vs .ilike().neq().maybeSingle()
+          // vs exclusive .eq().eq().neq()
           return {
-            eq: () => ({
-              eq: () => ({
-                neq: vi.fn().mockResolvedValue({
-                  data: opts.exclusiveHolders ?? [],
-                  error: null,
+            eq: (col: string) => {
+              if (col === "id") {
+                return {
+                  maybeSingle: vi.fn().mockResolvedValue({
+                    data: opts.profile
+                      ? {
+                          created_at: "2026-01-01T00:00:00Z",
+                          updated_at: "2026-01-01T00:00:00Z",
+                          ...opts.profile,
+                        }
+                      : null,
+                    error: null,
+                  }),
+                };
+              }
+              // exclusive holders: .eq('role').eq('is_active').neq('id')
+              return {
+                eq: () => ({
+                  neq: vi.fn().mockResolvedValue({
+                    data: opts.exclusiveHolders ?? [],
+                    error: null,
+                  }),
                 }),
-              }),
-              maybeSingle: vi.fn().mockResolvedValue({
-                data: opts.profile
-                  ? {
-                      created_at: "2026-01-01T00:00:00Z",
-                      updated_at: "2026-01-01T00:00:00Z",
-                      ...opts.profile,
-                    }
-                  : null,
-                error: null,
-              }),
-            }),
+              };
+            },
+            ilike: (_col: string, email: string) => {
+              emailLookup(email);
+              return {
+                neq: () => ({
+                  maybeSingle: vi.fn().mockResolvedValue({
+                    data: opts.emailCollisionId ? { id: opts.emailCollisionId } : null,
+                    error: null,
+                  }),
+                }),
+              };
+            },
           };
         },
         update: (patch: Record<string, unknown>) => {
           profileUpdate(patch);
           return {
             eq: (_col: string, id: string) => {
+              const isExclusiveRestoreOrDemote =
+                opts.exclusiveHolders?.some((h) => h.id === id) ||
+                (typeof patch.role === "string" &&
+                  opts.exclusiveHolders?.some((h) => h.role === patch.role && h.id === id));
+              // Demote / restore exclusive holders: no .select()
               if (opts.exclusiveHolders?.some((h) => h.id === id)) {
                 return Promise.resolve({ error: null });
               }
+              void isExclusiveRestoreOrDemote;
               return {
                 select: () => ({
                   maybeSingle: vi.fn().mockResolvedValue({
@@ -208,11 +260,15 @@ function buildUpdateDeps(opts: {
         auth: { admin: { updateUserById } },
       } as unknown as UpdateUserDeps["admin"],
     },
-    spies: { updateUserById, profileUpdate, adminActionInsert },
+    spies: { updateUserById, profileUpdate, adminActionInsert, emailLookup },
   };
 }
 
 describe("updateUserDetails", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("updates auth.users then profiles (email_confirm true, no confirmation mail)", async () => {
     const { deps, spies } = buildUpdateDeps({
       profile: {
@@ -232,6 +288,7 @@ describe("updateUserDetails", () => {
       isActive: true,
     });
 
+    expect(spies.emailLookup).toHaveBeenCalledWith("new@example.com");
     expect(spies.updateUserById).toHaveBeenCalledWith("u-target", {
       email: "new@example.com",
       email_confirm: true,
@@ -250,6 +307,32 @@ describe("updateUserDetails", () => {
     expect(spies.adminActionInsert).toHaveBeenCalledWith(
       expect.objectContaining({ action: "user_updated" }),
     );
+  });
+
+  it("returns 409 path (email_already_in_use) on case-variant profiles collision before Auth", async () => {
+    const { deps, spies } = buildUpdateDeps({
+      profile: {
+        id: "u-target",
+        email: "old@example.com",
+        full_name: "Old",
+        role: "requestor",
+        is_active: true,
+      },
+      emailCollisionId: "u-other",
+    });
+
+    await expect(
+      updateUserDetails(deps, {
+        userId: "u-target",
+        fullName: "Old",
+        email: "Taken@Example.com",
+        role: "requestor",
+        isActive: true,
+      }),
+    ).rejects.toThrow("email_already_in_use");
+    expect(spies.emailLookup).toHaveBeenCalledWith("taken@example.com");
+    expect(spies.updateUserById).not.toHaveBeenCalled();
+    expect(spies.profileUpdate).not.toHaveBeenCalled();
   });
 
   it("does not touch profiles when Auth rejects a duplicate email", async () => {
@@ -401,6 +484,38 @@ describe("updateUserDetails", () => {
     );
   });
 
+  it("restores demoted exclusive holders when target profile update fails", async () => {
+    const { deps, spies } = buildUpdateDeps({
+      profile: {
+        id: "u-new",
+        email: "new@example.com",
+        full_name: "New Approver",
+        role: "requestor",
+        is_active: true,
+      },
+      exclusiveHolders: [{ id: "u-old", email: "old@example.com", role: "approver_1" }],
+      profileUpdateError: { message: "db_write_failed" },
+    });
+
+    await expect(
+      updateUserDetails(deps, {
+        userId: "u-new",
+        fullName: "New Approver",
+        email: "new@example.com",
+        role: "approver_1",
+        isActive: true,
+      }),
+    ).rejects.toThrow("db_write_failed");
+
+    // Demote to requestor, then restore to approver_1
+    expect(spies.profileUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "requestor" }),
+    );
+    expect(spies.profileUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "approver_1" }),
+    );
+  });
+
   it("returns not_found for missing profile", async () => {
     const { deps } = buildUpdateDeps({ profile: null });
     await expect(
@@ -445,6 +560,43 @@ describe("updateUserDetails", () => {
         user_metadata: { full_name: "Old" },
       },
     ]);
+  });
+
+  it("keeps success when post-commit audit insert fails (logs, does not throw)", async () => {
+    const logSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { deps, spies } = buildUpdateDeps({
+      profile: {
+        id: "u-target",
+        email: "old@example.com",
+        full_name: "Old",
+        role: "requestor",
+        is_active: true,
+      },
+      adminActionError: {
+        code: "23514",
+        message:
+          'new row for relation "kruispad.admin_actions" violates check constraint "admin_actions_action_check"',
+      },
+    });
+
+    const result = await updateUserDetails(deps, {
+      userId: "u-target",
+      fullName: "New Name",
+      email: "old@example.com",
+      role: "requestor",
+      isActive: true,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.profile.full_name).toBe("New Name");
+    expect(spies.adminActionInsert).toHaveBeenCalled();
+    expect(logSpy).toHaveBeenCalledWith(
+      "admin_actions insert failed",
+      expect.objectContaining({
+        action: "user_updated",
+        code: "23514",
+      }),
+    );
   });
 });
 

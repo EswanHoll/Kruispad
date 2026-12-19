@@ -40,6 +40,12 @@ type ProfileRow = {
   updated_at: string;
 };
 
+type ExclusiveHolder = {
+  id: string;
+  email: string;
+  role: InviteRole;
+};
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EXCLUSIVE_ROLES = new Set<InviteRole>(["approver_1", "approver_2", "finance"]);
 
@@ -81,6 +87,20 @@ export function isDuplicateEmailError(message: string): boolean {
   return /already|registered|exists|duplicate|unique/i.test(message);
 }
 
+/**
+ * Missing-table guard for admin_actions: ONLY Postgres undefined_table (42P01)
+ * or an explicit "does not exist" message. Never match bare "relation …admin_actions"
+ * — that also appears in CHECK-constraint violations and must not be swallowed.
+ */
+export function isMissingAdminActionsTable(error: {
+  code?: string | null;
+  message?: string | null;
+}): boolean {
+  if (error.code === "42P01") return true;
+  const message = error.message ?? "";
+  return /does not exist/i.test(message);
+}
+
 /** Plain-English errors for the Users page (never raw snake_case codes). */
 export function friendlyUpdateUserError(code: string | undefined, status: number): string {
   switch (code) {
@@ -115,7 +135,13 @@ export async function updateUserDetails(
   deps: UpdateUserDeps,
   input: UpdateUserInput,
 ): Promise<UpdateUserResult> {
-  const { userId, fullName, email, role, isActive } = input;
+  // Re-normalize so direct callers (and tests) match the HTTP parse path.
+  const userId = input.userId.trim();
+  const fullName = input.fullName.trim();
+  const email = normalizeUserEmail(input.email);
+  const { role, isActive } = input;
+  if (!fullName) throw new Error("full_name_required");
+  if (!email || !EMAIL_RE.test(email)) throw new Error("invalid_email");
 
   const { data: profileRaw, error: profileError } = await deps.admin
     .from("profiles")
@@ -148,6 +174,18 @@ export async function updateUserDetails(
   const statusChanged = existing.is_active !== isActive;
   const roleChanged = existing.role !== role;
 
+  // Case-insensitive profiles collision before Auth / profile writes.
+  if (emailChanged) {
+    const { data: collision, error: collisionError } = await deps.admin
+      .from("profiles")
+      .select("id")
+      .ilike("email", email)
+      .neq("id", userId)
+      .maybeSingle();
+    if (collisionError) throw new Error(collisionError.message);
+    if (collision) throw new Error("email_already_in_use");
+  }
+
   // Auth first so a duplicate-email failure never leaves profiles out of sync.
   if (emailChanged || nameChanged || statusChanged) {
     const authPatch: {
@@ -178,6 +216,8 @@ export async function updateUserDetails(
     }
   }
 
+  const demotedHolders: ExclusiveHolder[] = [];
+
   // Exclusive roles: demote any other active holder before assigning.
   if (isActive && EXCLUSIVE_ROLES.has(role)) {
     const { data: priorHolders, error: priorError } = await deps.admin
@@ -190,15 +230,17 @@ export async function updateUserDetails(
       await rollbackAuth(deps, existing, emailChanged, nameChanged, statusChanged);
       throw new Error(priorError.message);
     }
-    for (const prior of priorHolders ?? []) {
+    for (const prior of (priorHolders ?? []) as ExclusiveHolder[]) {
       const { error: demoteError } = await deps.admin
         .from("profiles")
         .update({ role: "requestor", updated_at: new Date().toISOString() })
         .eq("id", prior.id);
       if (demoteError) {
+        await rollbackExclusiveHolders(deps, demotedHolders);
         await rollbackAuth(deps, existing, emailChanged, nameChanged, statusChanged);
         throw new Error(demoteError.message);
       }
+      demotedHolders.push(prior);
       await recordAdminAction(deps.admin, {
         actorId: deps.actorId,
         action: "user_role_demoted",
@@ -228,12 +270,14 @@ export async function updateUserDetails(
     .maybeSingle();
 
   if (updateError || !updatedRaw) {
+    await rollbackExclusiveHolders(deps, demotedHolders);
     await rollbackAuth(deps, existing, emailChanged, nameChanged, statusChanged);
     throw new Error(updateError?.message ?? "update_failed");
   }
 
   const profile = updatedRaw as UpdatedProfile;
 
+  // Profile save already committed — audit failures must not flip the HTTP result.
   if (emailChanged || nameChanged || roleChanged || statusChanged) {
     await recordAdminAction(deps.admin, {
       actorId: deps.actorId,
@@ -287,6 +331,18 @@ async function rollbackAuth(
   await deps.admin.auth.admin.updateUserById(existing.id, patch);
 }
 
+async function rollbackExclusiveHolders(
+  deps: UpdateUserDeps,
+  holders: ExclusiveHolder[],
+): Promise<void> {
+  for (const holder of holders) {
+    await deps.admin
+      .from("profiles")
+      .update({ role: holder.role, updated_at: new Date().toISOString() })
+      .eq("id", holder.id);
+  }
+}
+
 async function recordAdminAction(
   admin: AdminClient,
   opts: {
@@ -304,7 +360,15 @@ async function recordAdminAction(
     target_email: opts.targetEmail,
     detail: opts.detail,
   });
-  if (error && !/does not exist|relation .*admin_actions/i.test(error.message)) {
-    throw new Error(error.message);
-  }
+  if (!error) return;
+  if (isMissingAdminActionsTable(error)) return;
+  // Never fail the user mutation after (or during) a successful write path —
+  // audit is best-effort. CHECK-constraint and other insert errors must surface
+  // in logs, not as a false client-facing save failure.
+  console.error("admin_actions insert failed", {
+    action: opts.action,
+    targetUserId: opts.targetUserId,
+    code: (error as { code?: string }).code ?? null,
+    message: error.message,
+  });
 }
